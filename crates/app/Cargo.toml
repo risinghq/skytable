@@ -1,0 +1,19 @@
+[package]
+name = "skytable"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", rev = "73f0086d72cd97c026e3afcdcbac8860366050bd" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "73f0086d72cd97c026e3afcdcbac8860366050bd", default-features = false, features = ["wayland", "x11"] }
+image = { version = "0.25.10", default-features = false }
+palette = { version = "0.7.7", default-features = false, features = ["std"] }
+rfd = "0.18.0"
+skytable-core.workspace = true
+
+[dev-dependencies]
+gpui = { git = "https://github.com/zed-industries/zed", rev = "73f0086d72cd97c026e3afcdcbac8860366050bd", features = ["test-support"] }
+skytable-core = { workspace = true, features = ["sample"] }
+tempfile = "3.27.0"
