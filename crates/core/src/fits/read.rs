@@ -9,7 +9,8 @@ use fitsrs::hdu::header::extension::bintable::BinTable;
 use fitsrs::{DataValue, Fits};
 
 use super::form::Form;
-use crate::table::{Column, Data, Table};
+use super::votable;
+use crate::table::{Column, Data, Precision, Table};
 
 const UNSIGNED_ZERO: f64 = 9_223_372_036_854_775_808.0;
 const SIGN_BIT: u64 = 1 << 63;
@@ -41,18 +42,36 @@ pub enum ReadError {
     },
 }
 
-pub fn read_path(path: &Path) -> Result<Table, ReadError> {
-    read_bytes(std::fs::read(path)?)
+#[derive(Debug, Clone, PartialEq)]
+pub struct Document {
+    pub table: Table,
+    pub truncated: bool,
 }
 
-pub fn read_bytes(bytes: Vec<u8>) -> Result<Table, ReadError> {
+pub fn read_path(path: &Path) -> Result<Document, ReadError> {
+    read_bytes(&std::fs::read(path)?)
+}
+
+pub fn read_bytes(bytes: &[u8]) -> Result<Document, ReadError> {
     let size = bytes.len();
     let mut fits = Fits::from_reader(Cursor::new(bytes));
+    let mut truncated = false;
 
     while let Some(hdu) = fits.next() {
-        let hdu = hdu.map_err(|e| ReadError::Fits(e.to_string()))?;
-        let HDU::XBinaryTable(hdu) = hdu else {
-            continue;
+        let hdu = match hdu.map_err(|e| ReadError::Fits(e.to_string()))? {
+            HDU::XBinaryTable(hdu) => hdu,
+            HDU::Primary(primary) => {
+                let start = primary.get_data_unit_byte_offset() as usize;
+                let length = integer(primary.get_header(), "NAXIS1")
+                    .and_then(|n| usize::try_from(n).ok())
+                    .unwrap_or(0);
+
+                truncated |= bytes
+                    .get(start..start.saturating_add(length))
+                    .is_some_and(votable::truncated);
+                continue;
+            }
+            HDU::XImage(_) | HDU::XASCIITable(_) => continue,
         };
 
         let header = hdu.get_header();
@@ -80,7 +99,8 @@ pub fn read_bytes(bytes: Vec<u8>) -> Result<Table, ReadError> {
             }
         }
 
-        return finish(rows, fields);
+        let table = finish(rows, fields)?;
+        return Ok(Document { table, truncated });
     }
 
     Err(ReadError::NoTable)
@@ -105,6 +125,7 @@ enum Field {
         scale: f64,
         zero: f64,
         null: Option<i64>,
+        precision: Precision,
     },
 }
 
@@ -135,7 +156,10 @@ fn fields(header: &Header<BinTable>) -> Vec<Field> {
             let column = Column {
                 name: text(header, &format!("TTYPE{n}")).unwrap_or_else(|| format!("col{n}")),
                 unit: text(header, &format!("TUNIT{n}")).filter(|u| !u.is_empty()),
-                data: Data::Real(Vec::new()),
+                data: Data::Real {
+                    values: Vec::new(),
+                    precision: Precision::Double,
+                },
             };
 
             let null = integer(header, &format!("TNULL{n}")).filter(|_| form.is_integer());
@@ -161,12 +185,19 @@ fn fields(header: &Header<BinTable>) -> Vec<Field> {
                 };
             }
 
+            let precision = if form.code == 'E' && scale == 1.0 && zero == 0.0 {
+                Precision::Single
+            } else {
+                Precision::Double
+            };
+
             Field::Real {
                 column,
                 values: Vec::new(),
                 scale,
                 zero,
                 null,
+                precision,
             }
         })
         .collect()
@@ -274,8 +305,13 @@ fn finish(rows: usize, fields: Vec<Field>) -> Result<Table, ReadError> {
                 },
                 ..column
             },
-            Field::Real { column, values, .. } => Column {
-                data: Data::Real(values),
+            Field::Real {
+                column,
+                values,
+                precision,
+                ..
+            } => Column {
+                data: Data::Real { values, precision },
                 ..column
             },
         };
@@ -294,21 +330,21 @@ fn finish(rows: usize, fields: Vec<Field>) -> Result<Table, ReadError> {
     Ok(Table::new(rows, columns).expect("every column has the table's row count"))
 }
 
-fn text(header: &Header<BinTable>, key: &str) -> Option<String> {
+fn text<X>(header: &Header<X>, key: &str) -> Option<String> {
     match header.get(key)? {
         Value::String { value, .. } => Some(value.trim_end().to_string()),
         _ => None,
     }
 }
 
-fn integer(header: &Header<BinTable>, key: &str) -> Option<i64> {
+fn integer<X>(header: &Header<X>, key: &str) -> Option<i64> {
     match header.get(key)? {
         Value::Integer { value, .. } => Some(*value),
         _ => None,
     }
 }
 
-fn real(header: &Header<BinTable>, key: &str) -> Option<f64> {
+fn real<X>(header: &Header<X>, key: &str) -> Option<f64> {
     match header.get(key)? {
         Value::Integer { value, .. } => Some(*value as f64),
         Value::Float { value, .. } => Some(*value),
