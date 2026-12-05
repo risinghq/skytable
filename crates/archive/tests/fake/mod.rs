@@ -1,0 +1,103 @@
+use std::io;
+
+use mockito::{Matcher, Mock, Server, ServerGuard};
+use skytable_archive::{Client, USER_AGENT};
+
+pub const JOB_ID: &str = "21c2b8ff-f0f1-11f1-8bc2-bc97e148b76b-O";
+
+pub const RESULT: &[u8] = include_bytes!("../fixtures/result.fits");
+pub const RESULT_ROWS: u64 = 5;
+pub const JOB_ERROR: &str = include_str!("../fixtures/job-error.xml");
+pub const ERROR: &str = include_str!("../fixtures/error.xml");
+pub const REJECTED: &str = include_str!("../fixtures/rejected.xml");
+pub const OVERLOADED: &str = include_str!("../fixtures/overloaded.html");
+
+pub struct Archive {
+    pub server: ServerGuard,
+}
+
+impl Archive {
+    pub fn new() -> Archive {
+        Archive {
+            server: Server::new(),
+        }
+    }
+
+    pub fn client(&self) -> Client {
+        Client::new(&format!("{}/tap", self.server.url())).expect("a valid fake URL")
+    }
+
+    pub fn job_url(&self) -> String {
+        format!("{}{}", self.server.url(), job(""))
+    }
+
+    pub fn accepts(&mut self, adql: &str, limit: u64) {
+        let location = self.job_url();
+        self.server
+            .mock("POST", "/tap/async")
+            .match_header("user-agent", USER_AGENT)
+            .match_body(Matcher::AllOf(vec![
+                Matcher::UrlEncoded("REQUEST".into(), "doQuery".into()),
+                Matcher::UrlEncoded("LANG".into(), "ADQL".into()),
+                Matcher::UrlEncoded("RESPONSEFORMAT".into(), "fits".into()),
+                Matcher::UrlEncoded("MAXREC".into(), limit.to_string()),
+                Matcher::UrlEncoded("QUERY".into(), adql.into()),
+                Matcher::UrlEncoded("PHASE".into(), "RUN".into()),
+            ]))
+            .with_status(303)
+            .with_header("location", &location)
+            .with_body(format!("Location: {location}"))
+            .create();
+    }
+
+    pub fn rejects(&mut self, status: usize, content_type: &str, body: &str) {
+        self.server
+            .mock("POST", "/tap/async")
+            .with_status(status)
+            .with_header("content-type", content_type)
+            .with_body(body)
+            .create();
+    }
+
+    pub fn phases(&mut self, phases: &[&str]) {
+        for phase in phases {
+            self.server
+                .mock("GET", job("/phase").as_str())
+                .with_header("content-type", "text/plain;charset=UTF-8")
+                .with_body(*phase)
+                .create();
+        }
+    }
+
+    pub fn serves(&mut self, path: &str, status: usize, content_type: &str, body: &[u8]) {
+        self.server
+            .mock("GET", job(path).as_str())
+            .with_status(status)
+            .with_header("content-type", content_type)
+            .with_body(body)
+            .create();
+    }
+
+    pub fn breaks_result(&mut self) {
+        self.server
+            .mock("GET", job("/results/result").as_str())
+            .with_header("content-type", "application/fits")
+            .with_chunked_body(|body| {
+                body.write_all(&RESULT[..2880])?;
+                Err(io::Error::from(io::ErrorKind::ConnectionReset))
+            })
+            .create();
+    }
+
+    pub fn deletes(&mut self) -> Mock {
+        self.server
+            .mock("DELETE", job("").as_str())
+            .with_status(303)
+            .with_header("location", &format!("{}/tap/async", self.server.url()))
+            .create()
+    }
+}
+
+pub fn job(path: &str) -> String {
+    format!("/tap/async/{JOB_ID}{path}")
+}

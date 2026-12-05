@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<uws:job version="1.0"  xmlns:uws="http://www.ivoa.net/xml/UWS/v1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:esatapplus="http://esa.int/xml/EsaTapPlus" xsi:schemaLocation="http://www.ivoa.net/xml/UWS/v1.0 http://www.ivoa.net/xml/UWS/v1.0 http://esa.int/xml/EsaTapPlus https://gea.esac.esa.int/tap-server/xml/esaTapPlusAttributes.xsd">
+<uws:jobId><![CDATA[21c2b8ff-f0f1-11f1-8bc2-bc97e148b76b-O]]></uws:jobId>
+<uws:runId/>
+<uws:ownerId><![CDATA[anonymous]]></uws:ownerId>
+<uws:phase>ERROR</uws:phase>
+<uws:quote xsi:nil="true"/>
+<uws:creationTime>2026-12-05T21:16:26.939Z</uws:creationTime>
+<uws:startTime>2026-12-05T21:16:27.194Z</uws:startTime>
+<uws:endTime>2026-12-05T21:16:27.689Z</uws:endTime>
+<uws:executionDuration>60</uws:executionDuration>
+<uws:destruction>2026-12-07T09:16:26.939Z</uws:destruction>
+<uws:parameters>
+<uws:parameter id="complete_request_url"><![CDATA[https://gea.esac.esa.int/tap-server/tap/async]]></uws:parameter>
+<uws:parameter id="lang"><![CDATA[ADQL]]></uws:parameter>
+<uws:parameter id="lib_sl_version"><![CDATA[11.4.1]]></uws:parameter>
+<uws:parameter id="lib_tap_version"><![CDATA[11.4.1]]></uws:parameter>
+<uws:parameter id="lib_uws_version"><![CDATA[11.4.1]]></uws:parameter>
+<uws:parameter id="maxrec"><![CDATA[5]]></uws:parameter>
+<uws:parameter id="number_files"><![CDATA[1]]></uws:parameter>
+<uws:parameter id="param_info:citation"><![CDATA[https://www.cosmos.esa.int/web/gaia-users]]></uws:parameter>
+<uws:parameter id="param_info:release"><![CDATA[Gaia DR3]]></uws:parameter>
+<uws:parameter id="phase"><![CDATA[RUN]]></uws:parameter>
+<uws:parameter id="query"><![CDATA[SELECT TOP 5 nosuchcol FROM gaiadr3.gaia_source]]></uws:parameter>
+<uws:parameter id="request"><![CDATA[doQuery]]></uws:parameter>
+<uws:parameter id="responseformat"><![CDATA[fits]]></uws:parameter>
+<uws:parameter id="retrieval_type"><![CDATA[ASYNC_JOB]]></uws:parameter>
+<uws:parameter id="user_agent"><![CDATA[skytable]]></uws:parameter>
+</uws:parameters>
+<uws:results>
+</uws:results>
+<uws:errorSummary type="fatal" hasDetail="true">
+<uws:message><![CDATA[Cannot parse query 'SELECT TOP 5 nosuchcol FROM gaiadr3.gaia_source' for job '21c2b8ff-f0f1-11f1-8bc2-bc97e148b76b-O': 1 unresolved identifiers: nosuchcol [l.1 c.14 - l.1 c.23] !
+ - Unknown column "nosuchcol" !]]></uws:message>
+</uws:errorSummary>
+</uws:job>

@@ -1,0 +1,10 @@
+<VOTABLE version="1.2" xmlns="http://www.ivoa.net/xml/VOTable/v1.2">
+<RESOURCE type="results">
+<INFO name="QUERY_STATUS" value="ERROR">
+Cannot parse query 'SELECT TOP 5 nosuchcol FROM gaiadr3.gaia_source' for job '21c2b8ff-f0f1-11f1-8bc2-bc97e148b76b-O': 1 unresolved identifiers: nosuchcol [l.1 c.14 - l.1 c.23] !
+ - Unknown column "nosuchcol" !
+</INFO>
+<INFO name="HttpErrorCode" value="-1"/>
+<INFO name="Action" value="Executing ADQL"/>
+</RESOURCE>
+</VOTABLE>
