@@ -61,7 +61,60 @@ pub fn gaia(rows: usize, seed: u64) -> Vec<SampleColumn> {
 }
 
 pub fn gaia_fits(rows: usize, seed: u64) -> Vec<u8> {
-    fits_plus(&gaia(rows, seed))
+    fits_plus(&gaia(rows, seed), &[("QUERY_STATUS", "OK")])
+}
+
+pub fn galaxies(rows: usize, seed: u64) -> Vec<SampleColumn> {
+    let mut rng = StdRng::seed_from_u64(seed);
+
+    let mut ids = Vec::with_capacity(rows);
+    let mut redshift = Vec::with_capacity(rows);
+    let mut magnitude = Vec::with_capacity(rows);
+    let mut magnitude_error = Vec::with_capacity(rows);
+    let mut radius = Vec::with_capacity(rows);
+    let mut mass = Vec::with_capacity(rows);
+
+    for row in 0..rows {
+        let z = 0.01 + 1.4 * rng.random::<f64>().powf(1.6);
+        let r = (16.0 + 5.5 * (1.0 + 8.0 * z).log10() + 0.9 * normal(&mut rng)).clamp(13.0, 25.0);
+
+        ids.push(if rng.random_bool(0.002) {
+            -1
+        } else {
+            1_000_000 + row as i64
+        });
+        redshift.push(z);
+        magnitude.push(r as f32);
+        magnitude_error.push((0.01 + 0.05 * 10f64.powf(0.3 * (r - 21.0))) as f32);
+        radius.push((1.6 * (0.45 * normal(&mut rng)).exp() / (1.0 + 2.0 * z)) as f32);
+        mass.push(if rng.random_bool(0.1) {
+            f64::NAN
+        } else {
+            10.4 - 0.35 * (r - 19.0) + 1.1 * (1.0 + z).log10() + 0.25 * normal(&mut rng)
+        });
+    }
+
+    let column = |name: &str, unit: Option<&str>, values: Values| SampleColumn {
+        name: name.into(),
+        unit: unit.map(Into::into),
+        values,
+    };
+
+    vec![
+        column(
+            "obj_id",
+            None,
+            Values::I64 {
+                values: ids,
+                null: -1,
+            },
+        ),
+        column("redshift", None, Values::F64(redshift)),
+        column("mag_r", Some("mag"), Values::F32(magnitude)),
+        column("mag_r_err", Some("mag"), Values::F32(magnitude_error)),
+        column("half_light_radius", Some("arcsec"), Values::F32(radius)),
+        column("log_stellar_mass", Some("dex"), Values::F64(mass)),
+    ]
 }
 
 fn star(rng: &mut StdRng) -> Star {

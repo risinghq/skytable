@@ -5,7 +5,7 @@ use skytable_core::fits;
 use skytable_core::plot::{Density, Ramp, Scale, View, shade};
 use skytable_core::sample;
 use skytable_core::select::Lasso;
-use skytable_core::table::Table;
+use skytable_core::table::{Direction, Table, sort, visible};
 
 const WIDTH: usize = 760;
 const HEIGHT: usize = 720;
@@ -16,9 +16,9 @@ fn main() {
     std::fs::create_dir_all(&dir).expect("a scratch folder");
 
     println!(
-        "| rows | file MB | load ms | stats ms | bin ms, both plots | lasso ms | recount ms, both plots | shade ms, both plots | selected |"
+        "| rows | file MB | load ms | stats ms | bin ms, both plots | lasso ms | recount ms, both plots | shade ms, both plots | selection stats ms | sort ms | filter ms | selected |"
     );
-    println!("|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+    println!("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 
     for rows in [50_000, 1_000_000] {
         let path = dir.join(format!("gaia-{rows}.fits"));
@@ -26,12 +26,25 @@ fn main() {
         let size = std::fs::metadata(&path).expect("the sample file").len() as f64 / 1e6;
 
         let start = Instant::now();
-        let table = fits::read_path(&path).expect("a readable sample");
+        let table = fits::read_path(&path).expect("a readable sample").table;
         let load = start.elapsed();
 
-        let (stats, views) = timed_views(&table);
+        let stats_time = median(|| {
+            std::hint::black_box(table.stats(None));
+        });
+
         let cmd = columns(&table, "bp_rp", "phot_g_mean_mag");
         let sky = columns(&table, "ra", "dec");
+        let views = (
+            View {
+                x: Scale::fit(cmd.0),
+                y: Scale::fit(cmd.1),
+            },
+            View {
+                x: Scale::fit(sky.0).reversed(),
+                y: Scale::fit(sky.1).reversed(),
+            },
+        );
 
         let lasso = Lasso::new(circle(56.75, 24.12, 1.5, 240)).expect("a valid lasso");
         let lasso_time = median(|| {
@@ -63,14 +76,31 @@ fn main() {
             }
         });
 
+        let selection_stats_time = median(|| {
+            std::hint::black_box(table.stats(Some(&selection)));
+        });
+
+        let magnitude = table.column("phot_g_mean_mag").expect("a sample column");
+        let sort_time = median(|| {
+            std::hint::black_box(sort(magnitude, Direction::Descending));
+        });
+
+        let order = sort(magnitude, Direction::Descending);
+        let filter_time = median(|| {
+            std::hint::black_box(visible(rows, Some(&order), Some(&selection)));
+        });
+
         println!(
-            "| {rows} | {size:.1} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {rows} | {size:.1} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             ms(load),
-            ms(stats),
+            ms(stats_time),
             ms(bin_time),
             ms(lasso_time),
             ms(recount_time),
             ms(shade_time),
+            ms(selection_stats_time),
+            ms(sort_time),
+            ms(filter_time),
             selection.count(),
         );
 
@@ -78,24 +108,8 @@ fn main() {
     }
 
     println!(
-        "\nGrids are {WIDTH} x {HEIGHT} cells. Bin, lasso, recount and shade are medians of {REPEATS} runs."
+        "\nGrids are {WIDTH} x {HEIGHT} cells. Every column but load is the median of {REPEATS} runs."
     );
-}
-
-fn timed_views(table: &Table) -> (Duration, (View, View)) {
-    let start = Instant::now();
-    let stat = |name: &str| table.column(name).expect("a sample column").stats();
-
-    let cmd = View {
-        x: Scale::fit(&stat("bp_rp")),
-        y: Scale::fit(&stat("phot_g_mean_mag")),
-    };
-    let sky = View {
-        x: Scale::fit(&stat("ra")).reversed(),
-        y: Scale::fit(&stat("dec")).reversed(),
-    };
-
-    (start.elapsed(), (cmd, sky))
 }
 
 fn columns<'a>(table: &'a Table, x: &str, y: &str) -> (&'a [f64], &'a [f64]) {

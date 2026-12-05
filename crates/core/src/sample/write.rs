@@ -68,7 +68,7 @@ pub struct SampleColumn {
     pub values: Values,
 }
 
-pub fn fits_plus(columns: &[SampleColumn]) -> Vec<u8> {
+pub fn fits_plus(columns: &[SampleColumn], info: &[(&str, &str)]) -> Vec<u8> {
     let rows = columns.first().map_or(0, |c| c.values.len());
     assert!(
         columns.iter().all(|c| c.values.len() == rows),
@@ -76,7 +76,7 @@ pub fn fits_plus(columns: &[SampleColumn]) -> Vec<u8> {
     );
 
     let mut out = Vec::new();
-    let xml = votable(columns);
+    let xml = votable(columns, info);
 
     let mut primary = Header::default();
     primary.logical("SIMPLE", true);
@@ -129,7 +129,12 @@ pub fn fits_plus(columns: &[SampleColumn]) -> Vec<u8> {
     out
 }
 
-fn votable(columns: &[SampleColumn]) -> String {
+fn votable(columns: &[SampleColumn], info: &[(&str, &str)]) -> String {
+    let info: String = info
+        .iter()
+        .map(|(name, value)| format!("<INFO name=\"{name}\" value=\"{value}\"/>"))
+        .collect();
+
     let fields: String = columns
         .iter()
         .map(|c| {
@@ -152,7 +157,7 @@ fn votable(columns: &[SampleColumn]) -> String {
         .collect();
 
     format!(
-        "<?xml version=\"1.0\"?><VOTABLE version=\"1.4\"><RESOURCE><TABLE name=\"sample\">{fields}<DATA><FITS extnum=\"1\"><STREAM/></FITS></DATA></TABLE></RESOURCE></VOTABLE>"
+        "<?xml version=\"1.0\"?><VOTABLE version=\"1.4\"><RESOURCE><TABLE name=\"sample\">{fields}<DATA><FITS extnum=\"1\"><STREAM/></FITS></DATA></TABLE>{info}</RESOURCE></VOTABLE>"
     )
 }
 
