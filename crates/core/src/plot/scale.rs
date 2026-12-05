@@ -1,4 +1,6 @@
-use crate::table::Stats;
+use rayon::prelude::*;
+
+const PADDING: f64 = 0.03;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scale {
@@ -11,17 +13,17 @@ impl Scale {
         Self { start, end }
     }
 
-    pub fn fit(stats: &Stats) -> Self {
-        if stats.count == 0 {
+    pub fn fit(values: &[f64]) -> Self {
+        let Some((low, high)) = range(values) else {
             return Self::new(0.0, 1.0);
+        };
+
+        if low == high {
+            return Self::new(low - 0.5, high + 0.5);
         }
 
-        if stats.min == stats.max {
-            return Self::new(stats.min - 0.5, stats.max + 0.5);
-        }
-
-        let pad = (stats.max - stats.min) * 0.03;
-        Self::new(stats.min - pad, stats.max + pad)
+        let pad = (high - low) * PADDING;
+        Self::new(low - pad, high + pad)
     }
 
     pub fn reversed(self) -> Self {
@@ -43,10 +45,58 @@ impl Scale {
     pub fn high(self) -> f64 {
         self.start.max(self.end)
     }
+
+    pub fn zoomed(self, anchor: f64, factor: f64) -> Self {
+        let at = self.value(anchor);
+
+        Self::new(
+            at + (self.start - at) / factor,
+            at + (self.end - at) / factor,
+        )
+    }
+
+    pub fn panned(self, fraction: f64) -> Self {
+        let shift = fraction * (self.end - self.start);
+
+        Self::new(self.start - shift, self.end - shift)
+    }
+}
+
+pub(crate) fn range(values: &[f64]) -> Option<(f64, f64)> {
+    let (low, high) = values
+        .par_iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(
+            || (f64::INFINITY, f64::NEG_INFINITY),
+            |(low, high), v| (low.min(v), high.max(v)),
+        )
+        .reduce(
+            || (f64::INFINITY, f64::NEG_INFINITY),
+            |a, b| (a.0.min(b.0), a.1.max(b.1)),
+        );
+
+    (low <= high).then_some((low, high))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
     pub x: Scale,
     pub y: Scale,
+}
+
+impl View {
+    pub fn zoomed(self, anchor: (f64, f64), factor: f64) -> Self {
+        Self {
+            x: self.x.zoomed(anchor.0, factor),
+            y: self.y.zoomed(anchor.1, factor),
+        }
+    }
+
+    pub fn panned(self, by: (f64, f64)) -> Self {
+        Self {
+            x: self.x.panned(by.0),
+            y: self.y.panned(by.1),
+        }
+    }
 }
