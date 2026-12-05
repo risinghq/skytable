@@ -1,16 +1,19 @@
 # Architecture
 
-skytable is a Cargo workspace of three crates:
+skytable is a Cargo workspace of four crates:
 
 - [`skytable-core`](../crates/core) reads tables, computes column statistics,
   sorts and filters rows, bins points into density grids and selects rows with a
   lasso. It has no UI dependency.
 - [`skytable-expr`](../crates/expr) parses and evaluates the
   [expression language](expressions.md) over columns its caller lends it. It
-  depends on neither of the other crates, and neither of them uses it.
+  depends on none of the other crates, and none of them uses it.
 - [`skytable`](../crates/app) is the desktop app. It draws the core's output
   with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui),
   pinned to one zed revision in [its manifest](../crates/app/Cargo.toml).
+- [`skytable-archive`](../crates/archive) runs ADQL queries on the ESA Gaia
+  archive and saves each result as a FITS file. It has no UI dependency, and the
+  app does not call it.
 
 ## From a file to a frame
 
@@ -233,3 +236,78 @@ density, one blue for the selection, and an amber for warnings. The font is IBM
 Plex Sans, bundled in [`assets/fonts`](../crates/app/assets/fonts) under its own
 licence. [`text.rs`](../crates/app/src/text.rs) holds the Spanish interface text
 and formats counts and error messages.
+
+## Querying the Gaia archive
+
+`skytable-archive` talks to the Gaia archive's TAP service at
+`https://gea.esac.esa.int/tap-server/tap`. It runs each query as an asynchronous
+UWS job, anonymously. Every request carries the user agent `skytable/<version>`
+and no account or personal data. The calls block, so the caller runs them on a
+background thread.
+
+```mermaid
+flowchart LR
+    query[Query] --> submit[POST async]
+    submit --> job[Job]
+    job --> phase[GET phase]
+    phase -->|QUEUED, EXECUTING, SUSPENDED| phase
+    phase -->|COMPLETED| result[GET results/result]
+    phase -->|ERROR| summary[GET job]
+    result --> part[temporary file]
+    part --> rows[row count]
+    rows --> file[FITS file]
+```
+
+[`Client::run`](../crates/archive/src/client/mod.rs) chains the steps, and each
+step is also public:
+
+1. `submit` posts the [`Query`](../crates/archive/src/tap/query.rs) with
+   `LANG=ADQL`, `RESPONSEFORMAT=fits`, `MAXREC` set to the query's row limit,
+   and `PHASE=RUN`. The archive answers 303 with the job's URL in `Location`,
+   which becomes a [`Job`](../crates/archive/src/uws/job.rs).
+2. `wait` reads the job's `phase` while it is `QUEUED`, `EXECUTING` or
+   `SUSPENDED`, the phases from which the archive moves the job on by itself. It
+   pauses 250 ms after the first read and doubles the pause up to 4 s. Any other
+   phase ends the wait.
+3. `download` streams `results/result` in 64 KiB blocks into a temporary file in
+   the target's directory. It reads the row count from the first binary table
+   header with `fitsrs`, then renames the file onto the target path
+   ([`result/save.rs`](../crates/archive/src/result/save.rs)).
+4. `run` deletes the job on the archive before it returns, whatever the outcome.
+   `abort` sets the phase to `ABORT` and keeps the job.
+
+[`Fetched`](../crates/archive/src/result/mod.rs) holds the row count and
+`truncated`. The archive's FITS result has an empty primary HDU and no
+`QUERY_STATUS`, so `truncated` is true when the table holds exactly the row
+limit. A query whose answer has exactly that many rows also counts as truncated.
+
+A [`Cancel`](../crates/archive/src/cancel.rs) is a flag the caller sets from any
+thread. `wait` checks it before each phase read and wakes from its pause when it
+is set. `download` checks it before each block and before the rename. A request
+already sent finishes first. Connecting times out after 20 s, and each read
+after 60 s. When a download fails or is cancelled, the temporary file is removed
+and the target path is untouched.
+
+Each failure is a variant of [`Error`](../crates/archive/src/error.rs), so the
+app can word it in Spanish:
+
+- `Query`: the job ended in `ERROR`, or a request was answered with a VOTable
+  error document. `message` is the archive's own text, from the job's
+  `errorSummary` or from the job's `error` document.
+- `Status`: an HTTP error status without an error document, such as 503 when the
+  archive is overloaded.
+- `Network`: no connection, a DNS or TLS failure, a timeout, or a body cut off.
+- `Protocol`: an answer outside TAP and UWS, such as no job URL, an unknown
+  phase, or a result that is not a FITS binary table.
+- `Aborted`: the job ended in `ABORTED`.
+- `Archived`: the job ended in `ARCHIVED`, so its result is gone.
+- `Stalled`: the job is in `PENDING`, `HELD` or `UNKNOWN`. The archive will not
+  run it on its own, or no longer knows it. `phase` names which.
+- `Cancelled`: the caller set the `Cancel` flag.
+- `Io`: the result could not be written.
+
+The tests in [`tests/client.rs`](../crates/archive/tests/client.rs) drive the
+client against a local [fake archive](../crates/archive/tests/fake/mod.rs). It
+replays responses recorded from the Gaia archive, kept in
+[`tests/fixtures`](../crates/archive/tests/fixtures), so the tests need no
+network.

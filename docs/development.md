@@ -27,6 +27,23 @@ cargo run --release -p skytable-core --features sample --example sample -- galax
 target/release/skytable gaia-1m.fits galaxies.fits
 ```
 
+## Gaia archive queries
+
+The archive crate's `query` example runs one ADQL query on the Gaia archive,
+saves the result and opens it with skytable's reader. It needs network access.
+
+```sh
+cargo run -p skytable-archive --example query -- "SELECT TOP 300 source_id, ra, dec, phot_g_mean_mag, bp_rp FROM gaiadr3.gaia_source WHERE random_index < 1000000 ORDER BY random_index" gaia-300.fits
+```
+
+```text
+saved 300 rows to gaia-300.fits, truncated: false
+skytable reads 300 rows: source_id, ra, dec, phot_g_mean_mag, bp_rp
+```
+
+A third argument sets the row limit, which is 2000 by default. A rejected query
+prints the archive's message and exits with status 1.
+
 ## Timing
 
 With `SKYTABLE_TIMING=1`, the app prints to standard error how long each step

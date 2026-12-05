@@ -77,6 +77,10 @@ mise run check
   filters rows with conditions such as
   `parallax > 0 && parallax_over_error > 10`, in the `skytable-expr` crate. The
   window does not offer expressions.
+- Runs an ADQL query on the ESA Gaia archive and saves the result as a FITS
+  table, through the `skytable-archive` crate. The window does not offer queries
+  yet. [Development](docs/development.md) shows how to run one from the command
+  line.
 
 ## More
 
