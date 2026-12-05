@@ -7,19 +7,21 @@ mise run fmt     # format Rust and markdown
 mise run lint    # check formatting and clippy
 mise run test    # run the tests
 mise run check   # lint, then test
-mise run bench   # time load, bin, shade and lasso at 50,000 and 1,000,000 rows
+mise run bench   # time load, statistics, plots, lasso and sort at 50,000 and 1,000,000 rows
 ```
 
 ## Sample tables
 
-The core crate writes synthetic Gaia DR3 query results. Each file has a primary
-HDU with VOTable metadata and one binary table with `ra`, `ra_error`, `dec`,
-`dec_error`, `phot_g_mean_mag`, `bp_rp`, `parallax`, `parallax_error` and
-`teff_gspphot`. Missing values are NaN.
+The core crate writes synthetic tables. A `gaia` table is a Gaia DR3 query
+result: a primary HDU with VOTable metadata and one binary table with `ra`,
+`ra_error`, `dec`, `dec_error`, `phot_g_mean_mag`, `bp_rp`, `parallax`,
+`parallax_error` and `teff_gspphot`. Missing values are NaN. A `galaxies` table
+has none of the Gaia columns. `--overflow` marks the result as truncated.
 
 ```sh
-cargo run --release -p skytable-core --features sample --example sample -- 1000000 gaia-1m.fits
-target/release/skytable gaia-1m.fits
+cargo run --release -p skytable-core --features sample --example sample -- gaia 1000000 gaia-1m.fits --overflow
+cargo run --release -p skytable-core --features sample --example sample -- galaxies 200000 galaxies.fits
+target/release/skytable gaia-1m.fits galaxies.fits
 ```
 
 ## Timing
@@ -29,13 +31,15 @@ takes:
 
 - loading the file;
 - placing each plot's rows on its pixels, and counting and shading them;
-- applying a lasso;
-- the time from a load or a lasso to the start of the frame that shows it;
+- sorting, applying a lasso and computing the statistics of the selected rows;
+- the time a lasso release takes on the UI thread;
+- the time from a load, a sort, a scroll or a lasso to the start of the frame
+  that shows it;
 - the time to paint each plot, and the interval between frames while a lasso is
   drawn.
 
 With `ZED_MEASUREMENTS=1`, GPUI also prints the `frame duration` of each frame
-it draws and presents. A lasso is visible after its "until the frame" time plus
+it draws and presents. A change is visible after its "until the frame" time plus
 the next frame duration.
 
 ```sh

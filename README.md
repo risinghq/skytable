@@ -1,9 +1,9 @@
 # skytable
 
 skytable is a desktop app for exploring star tables, such as Gaia query results.
-It opens a FITS binary table and shows two linked plots side by side: a
-colour-magnitude diagram (`bp_rp` against `phot_g_mean_mag`) and a sky plot
-(`ra`, `dec`). Its interface is in Spanish.
+It opens FITS binary tables and shows each one in a single window: the rows, the
+statistics of every column and two linked density plots. Its interface is in
+Spanish.
 
 ## Install
 
@@ -22,7 +22,7 @@ sudo apt-get install libfontconfig-dev libfreetype-dev libwayland-dev libx11-xcb
 
 ## Run
 
-Open a table by naming it on the command line:
+Open one or more tables by naming them on the command line:
 
 ```sh
 target/release/skytable gaia.fits
@@ -43,12 +43,36 @@ mise run check
 - Reads a FITS binary table. Takes column names and units from the header, and
   reads TSCAL, TZERO and TNULL. Text, logical, complex and array columns are
   skipped.
-- Draws a sky region that crosses right ascension 0° in one piece.
+- Warns when a Gaia result was cut off at the archive's row limit
+  (`QUERY_STATUS` is `OVERFLOW`), because the sky shape of a truncated result is
+  not representative.
+- Lists the open tables and the saved selections in a sidebar. The sidebar, the
+  plots, the table and the column list sit in panes you resize by dragging the
+  lines between them.
+- Shows every row in a table that scrolls through millions of rows. Each header
+  gives the column's name and unit. A click on a header sorts by that column,
+  ascending and then descending, and a third click restores the file order.
+  Missing values sort last. A missing value shows as a dash.
+- Lists each column's unit, minimum, maximum, mean, median and number of missing
+  values. With a selection, a second line gives the same figures for the
+  selected rows.
+- Draws a colour-magnitude diagram (`bp_rp` against `phot_g_mean_mag`) and a sky
+  plot (`ra`, `dec`) when the table has those columns. Otherwise it picks two
+  pairs of numeric columns that vary. **Ajustes de gráficos** chooses the column
+  of each axis, with the mouse or with Enter and the arrow keys, and inverts an
+  axis.
 - Shades each plot by point density on a logarithmic scale, so dense regions
   keep their structure and a single point stays visible.
-- Selects rows with a lasso drawn in either plot. The selection is highlighted
-  in both plots, and the window shows how many rows are selected. Escape or
-  **Limpiar selección** clears it.
+- Zooms each plot with the mouse wheel or the − and + buttons, and pans it by
+  dragging with the right or middle button. **Vista completa** shows every row
+  again.
+- Selects rows with a lasso drawn in either plot, or with a click on a table
+  row. Ctrl+click (Cmd+click on macOS) adds or removes a row, and Shift+click or
+  Shift+↑↓ extends the selection. The selection is highlighted in both plots and
+  in the table, and **Mostrar solo la selección** hides the other rows. Escape
+  or **Limpiar selección** clears it.
+- Saves a selection under a name while the table is open. A click on a saved
+  selection brings it back.
 
 ## More
 
