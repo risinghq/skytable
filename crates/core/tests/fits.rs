@@ -1,6 +1,6 @@
 use skytable_core::fits::{self, ReadError};
 use skytable_core::sample::{self, SampleColumn, Values};
-use skytable_core::table::Data;
+use skytable_core::table::{Data, Precision};
 
 fn expected(values: &Values) -> Vec<f64> {
     match values {
@@ -18,7 +18,9 @@ fn same(a: f64, b: f64) -> bool {
 #[test]
 fn reads_a_gaia_shaped_file() {
     let columns = sample::gaia(50_000, 7);
-    let table = fits::read_bytes(sample::fits_plus(&columns)).expect("a readable file");
+    let table = fits::read_bytes(&sample::fits_plus(&columns, &[]))
+        .expect("a readable file")
+        .table;
 
     assert_eq!(table.rows(), 50_000);
     assert_eq!(table.columns().len(), columns.len());
@@ -27,9 +29,17 @@ fn reads_a_gaia_shaped_file() {
         let name = &want.name;
         let values = column.reals().expect("a real column");
         let want_values = expected(&want.values);
+        let want_precision = match want.values {
+            Values::F32(_) => Precision::Single,
+            _ => Precision::Double,
+        };
 
         assert_eq!(&column.name, name);
         assert_eq!(column.unit, want.unit, "{name}: unit");
+        assert!(
+            matches!(column.data, Data::Real { precision, .. } if precision == want_precision),
+            "{name}: precision"
+        );
         assert!(
             values.iter().zip(&want_values).all(|(&a, &b)| same(a, b)),
             "{name}: values"
@@ -90,7 +100,9 @@ fn reads_integer_and_skips_text_columns() {
         },
     ];
 
-    let table = fits::read_bytes(sample::fits_plus(&columns)).expect("a readable file");
+    let table = fits::read_bytes(&sample::fits_plus(&columns, &[]))
+        .expect("a readable file")
+        .table;
     let names: Vec<&str> = table.columns().iter().map(|c| c.name.as_str()).collect();
     let source_id = table
         .column("SOURCE_ID")
@@ -116,11 +128,11 @@ fn reads_integer_and_skips_text_columns() {
 fn rejects_files_without_a_table() {
     let cases: [(&str, Vec<u8>); 2] = [
         ("not fits", b"plain text".repeat(400)),
-        ("primary only", sample::fits_plus(&[])[..2880].to_vec()),
+        ("primary only", sample::fits_plus(&[], &[])[..2880].to_vec()),
     ];
 
     for (name, bytes) in cases {
-        let result = fits::read_bytes(bytes);
+        let result = fits::read_bytes(&bytes);
         assert!(
             matches!(result, Err(ReadError::Fits(_) | ReadError::NoTable)),
             "{name}: {result:?}"
@@ -198,7 +210,9 @@ fn reads_columns_after_empty_arrays() {
             &data,
         );
 
-        let table = fits::read_bytes(bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let table = fits::read_bytes(&bytes)
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .table;
         let names: Vec<&str> = table.columns().iter().map(|c| c.name.as_str()).collect();
 
         assert_eq!(names, ["b"], "{name}: columns");
@@ -264,7 +278,9 @@ fn reads_offset_integers_exactly() {
             &data,
         );
 
-        let table = fits::read_bytes(bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let table = fits::read_bytes(&bytes)
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .table;
 
         assert_eq!(table.columns()[0].data, want, "{name}");
     }
@@ -309,7 +325,7 @@ fn rejects_headers_the_file_cannot_hold() {
     ];
 
     for (name, bytes, expected) in cases {
-        let result = fits::read_bytes(bytes);
+        let result = fits::read_bytes(&bytes);
 
         assert!(result.as_ref().is_err_and(expected), "{name}: {result:?}");
     }
@@ -319,7 +335,70 @@ fn rejects_headers_the_file_cannot_hold() {
 fn reads_a_table_without_columns() {
     let bytes = table_file(&[("NAXIS1", "0"), ("NAXIS2", "3"), ("TFIELDS", "0")], &[]);
 
-    let table = fits::read_bytes(bytes).expect("a readable file");
+    let table = fits::read_bytes(&bytes).expect("a readable file").table;
 
     assert_eq!((table.rows(), table.columns().len()), (3, 0));
+}
+
+#[test]
+fn announces_truncated_query_results() {
+    let columns = sample::gaia(10, 3);
+    let with_xml = |xml: &str| {
+        let mut out = Vec::new();
+        header(
+            &mut out,
+            &[
+                ("SIMPLE", "T"),
+                ("BITPIX", "8"),
+                ("NAXIS", "1"),
+                ("NAXIS1", &xml.len().to_string()),
+                ("EXTEND", "T"),
+                ("VOTMETA", "T"),
+            ],
+        );
+        out.extend_from_slice(xml.as_bytes());
+        out.resize(out.len().next_multiple_of(2880), b' ');
+
+        let file = sample::fits_plus(&columns, &[]);
+        let extension = file
+            .chunks(2880)
+            .position(|block| block.starts_with(b"XTENSION"))
+            .expect("a table extension");
+        out.extend_from_slice(&file[extension * 2880..]);
+        out
+    };
+    let archive = r#"<?xml version='1.0'?>
+<VOTABLE version="1.4" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">
+<RESOURCE><TABLE name="sync" nrows="50000">
+<PARAM arraysize="2" datatype="char" name="QUERY_STATUS" value="OK"/>
+<PARAM arraysize="8" datatype="char" name="QUERY_STATUS" value="OVERFLOW"/>
+<FIELD datatype="double" name="ra" unit="deg"/>
+</TABLE></RESOURCE></VOTABLE>"#;
+
+    let cases = [
+        (
+            "INFO with OVERFLOW",
+            sample::fits_plus(&columns, &[("QUERY_STATUS", "OVERFLOW")]),
+            true,
+        ),
+        (
+            "INFO with OK",
+            sample::fits_plus(&columns, &[("QUERY_STATUS", "OK")]),
+            false,
+        ),
+        ("no status", sample::fits_plus(&columns, &[]), false),
+        ("archive PARAM after OK", with_xml(archive), true),
+        ("broken XML", with_xml("<VOTABLE><INFO name="), false),
+        (
+            "no VOTable header",
+            table_file(&[("NAXIS1", "0"), ("NAXIS2", "1"), ("TFIELDS", "0")], &[]),
+            false,
+        ),
+    ];
+
+    for (name, bytes, want) in cases {
+        let document = fits::read_bytes(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+
+        assert_eq!(document.truncated, want, "{name}");
+    }
 }

@@ -1,0 +1,527 @@
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use gpui::{
+    Bounds, Entity, InputEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
+    TestAppContext, VisualTestContext, point, px,
+};
+use skytable_core::sample;
+use skytable_core::select::Selection;
+use skytable_core::table::Direction;
+
+use super::Workspace;
+use crate::document::{Document, Which};
+
+const ROWS: usize = 5_000;
+
+struct Opened {
+    _folders: Vec<tempfile::TempDir>,
+    workspace: Entity<Workspace>,
+    cx: VisualTestContext,
+}
+
+fn open(cx: &mut TestAppContext) -> Opened {
+    open_samples(cx, 1)
+}
+
+fn open_samples(cx: &mut TestAppContext, count: usize) -> Opened {
+    let files = (0..count)
+        .map(|_| sample_file(sample::gaia_fits(ROWS, 1)))
+        .collect();
+
+    open_files(cx, files)
+}
+
+fn open_files(cx: &mut TestAppContext, files: Vec<(tempfile::TempDir, PathBuf)>) -> Opened {
+    let (folders, paths): (Vec<_>, Vec<_>) = files.into_iter().unzip();
+
+    cx.update(crate::bind_keys);
+    let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(paths, window, cx));
+    let mut cx = cx.clone();
+    settle(&mut cx);
+
+    Opened {
+        _folders: folders,
+        workspace,
+        cx,
+    }
+}
+
+fn sample_file(bytes: Vec<u8>) -> (tempfile::TempDir, PathBuf) {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let path = folder.path().join("gaia.fits");
+    std::fs::write(&path, bytes).expect("the sample file is written");
+
+    (folder, path)
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    cx.run_until_parked();
+}
+
+fn document(opened: &mut Opened) -> Entity<Document> {
+    opened.workspace.read_with(&opened.cx, |workspace, _| {
+        workspace.document().expect("the table is open").clone()
+    })
+}
+
+fn selection(opened: &mut Opened) -> Selection {
+    let doc = document(opened);
+    doc.read_with(&opened.cx, |document, _| {
+        document.selection.as_ref().clone()
+    })
+}
+
+fn bounds(opened: &mut Opened, selector: &'static str) -> Bounds<Pixels> {
+    opened
+        .cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is on screen"))
+}
+
+fn click(opened: &mut Opened, at: Point<Pixels>, modifiers: Modifiers) {
+    opened.cx.simulate_click(at, modifiers);
+    settle(&mut opened.cx);
+}
+
+fn row(grid: Bounds<Pixels>, index: f32) -> Point<Pixels> {
+    point(
+        grid.left() + px(200.0),
+        grid.top() + px(44.0) + px(24.0) * (index + 0.5),
+    )
+}
+
+fn column(opened: &mut Opened, name: &str) -> usize {
+    let doc = document(opened);
+    doc.read_with(&opened.cx, |document, _| {
+        document.data.table.position(name).expect("the column")
+    })
+}
+
+fn listed(opened: &mut Opened, name: &str) -> Vec<f64> {
+    let doc = document(opened);
+    doc.read_with(&opened.cx, |document, _| {
+        let values = document
+            .data
+            .table
+            .column(name)
+            .expect("the column")
+            .values();
+
+        (0..document.rows.len())
+            .filter_map(|index| document.rows.get(index))
+            .map(|row| values[row])
+            .filter(|value| value.is_finite())
+            .collect()
+    })
+}
+
+#[gpui::test]
+fn a_lasso_selects_rows_and_scrolls_the_table_to_them(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let plot = bounds(&mut opened, "plot-0");
+    let at = |fx: f32, fy: f32| {
+        point(
+            plot.left() + plot.size.width * fx,
+            plot.top() + plot.size.height * fy,
+        )
+    };
+
+    let corners = [(0.15, 0.30), (0.85, 0.30), (0.85, 0.85), (0.15, 0.85)];
+    let gesture = std::iter::once(down(at(0.15, 0.30)))
+        .chain(corners.map(|(fx, fy)| drag(at(fx, fy))))
+        .chain([up(at(0.15, 0.85))]);
+    opened.cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        for event in gesture {
+            window.dispatch_event(event, cx);
+        }
+    });
+    settle(&mut opened.cx);
+
+    let doc = document(&mut opened);
+    doc.read_with(&opened.cx, |document, _| {
+        let selection = &document.selection;
+        let top = document.position.top as usize;
+        let shown = document
+            .rows
+            .get(top)
+            .expect("a row at the top of the table");
+
+        assert!(selection.count() > 0, "the lasso selected no rows");
+        assert!(selection.count() < ROWS, "the lasso selected every row");
+        assert!(
+            document.plots.iter().all(|plot| plot.lasso.is_empty()),
+            "no lasso stays pending after the mouse is released"
+        );
+        assert!(
+            selection.contains(shown),
+            "the table scrolled to a selected row"
+        );
+        assert!(
+            document.selected_stats.is_some(),
+            "the statistics of the selected rows are computed"
+        );
+    });
+}
+
+#[gpui::test]
+fn table_rows_select_and_a_saved_selection_comes_back(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let grid = bounds(&mut opened, "grid");
+
+    click(&mut opened, row(grid, 0.0), Modifiers::none());
+    click(&mut opened, row(grid, 2.0), Modifiers::shift());
+    let picked = selection(&mut opened);
+    assert_eq!(
+        picked.rows().collect::<Vec<_>>(),
+        [0, 1, 2],
+        "a click and a shift-click select the rows between them"
+    );
+
+    let name = bounds(&mut opened, "selection-name");
+    click(&mut opened, name.center(), Modifiers::none());
+    opened.cx.simulate_input("Cúmulo");
+    opened.cx.simulate_keystrokes("enter");
+    settle(&mut opened.cx);
+
+    let doc = document(&mut opened);
+    let saved: Vec<String> = doc.read_with(&opened.cx, |document, _| {
+        document
+            .saved
+            .iter()
+            .map(|saved| saved.name.clone())
+            .collect()
+    });
+    assert_eq!(
+        saved,
+        ["Cúmulo"],
+        "enter saves the selection under its name"
+    );
+
+    opened.cx.simulate_keystrokes("escape");
+    settle(&mut opened.cx);
+    assert!(
+        selection(&mut opened).is_empty(),
+        "escape clears the selection"
+    );
+
+    let restore = bounds(&mut opened, "saved-0");
+    click(&mut opened, restore.center(), Modifiers::none());
+    assert_eq!(
+        selection(&mut opened),
+        picked,
+        "the saved selection comes back"
+    );
+
+    let delete = bounds(&mut opened, "delete-saved-0");
+    click(&mut opened, delete.center(), Modifiers::none());
+    let left = doc.read_with(&opened.cx, |document, _| document.saved.len());
+    assert_eq!(left, 0, "the saved selection is deleted");
+}
+
+#[gpui::test]
+fn a_column_header_sorts_the_rows(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let header = bounds(&mut opened, "column-phot_g_mean_mag");
+
+    click(&mut opened, header.center(), Modifiers::none());
+    let ascending = listed(&mut opened, "phot_g_mean_mag");
+    assert!(
+        ascending.is_sorted(),
+        "the first click sorts from smallest to largest"
+    );
+
+    click(&mut opened, header.center(), Modifiers::none());
+    let descending = listed(&mut opened, "phot_g_mean_mag");
+    assert!(
+        descending.iter().rev().is_sorted(),
+        "the second click sorts from largest to smallest"
+    );
+}
+
+#[gpui::test]
+fn the_wheel_zooms_a_plot_and_full_view_restores_it(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let plot = bounds(&mut opened, "plot-1");
+    let doc = document(&mut opened);
+    let view = |opened: &mut Opened| {
+        doc.read_with(&opened.cx, |document, _| {
+            let plot = &document.plots[1];
+            (plot.view, plot.full().expect("the plot has data"))
+        })
+    };
+
+    opened.cx.simulate_event(ScrollEvent {
+        position: plot.center(),
+        delta: ScrollDelta::Lines(point(0.0, 3.0)),
+        ..Default::default()
+    });
+    settle(&mut opened.cx);
+    let (zoomed, full) = view(&mut opened);
+    assert!(
+        zoomed.x.high() - zoomed.x.low() < full.x.high() - full.x.low(),
+        "the wheel narrows the view"
+    );
+
+    let button = bounds(&mut opened, "full-view-1");
+    click(&mut opened, button.center(), Modifiers::none());
+    let (restored, full) = view(&mut opened);
+    assert_eq!(restored, full, "full view shows every row again");
+}
+
+#[gpui::test]
+fn two_files_with_the_same_name_both_finish_loading(cx: &mut TestAppContext) {
+    let opened = open_samples(cx, 2);
+
+    opened.workspace.read_with(&opened.cx, |workspace, _| {
+        assert_eq!(workspace.tables.len(), 2, "both tables open");
+        assert!(
+            workspace.loading.is_empty(),
+            "no load stays listed as in progress"
+        );
+    });
+}
+
+#[gpui::test]
+fn the_header_and_the_scrollbar_do_not_select_rows_behind_them(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let doc = document(&mut opened);
+    let ra = column(&mut opened, "ra");
+
+    doc.update(&mut opened.cx, |document, cx| {
+        document.scroll_to(100.5, 0.0, cx)
+    });
+    settle(&mut opened.cx);
+    let header = bounds(&mut opened, "column-ra");
+    click(
+        &mut opened,
+        point(header.center().x, header.bottom() - px(3.0)),
+        Modifiers::none(),
+    );
+
+    let sort = doc.read_with(&opened.cx, |document, _| document.sort);
+    assert!(
+        selection(&mut opened).is_empty(),
+        "a click on a header selects no row"
+    );
+    assert_eq!(
+        sort,
+        Some((ra, Direction::Ascending)),
+        "a click on a header sorts"
+    );
+
+    let grid = bounds(&mut opened, "grid");
+    click(
+        &mut opened,
+        point(grid.left() + px(200.0), grid.bottom() - px(6.0)),
+        Modifiers::none(),
+    );
+    assert!(
+        selection(&mut opened).is_empty(),
+        "a click on the column scrollbar selects no row"
+    );
+}
+
+#[gpui::test]
+fn picks_in_the_table_keep_the_list_of_selected_rows(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let doc = document(&mut opened);
+    let grid = bounds(&mut opened, "grid");
+
+    doc.update(&mut opened.cx, |document, cx| {
+        document.set_selection(Arc::new(Selection::from_rows(ROWS, 0..500)), cx);
+        document.set_only_selected(true, cx);
+    });
+    settle(&mut opened.cx);
+
+    click(&mut opened, row(grid, 0.0), Modifiers::none());
+    opened.cx.simulate_keystrokes("down down");
+    settle(&mut opened.cx);
+    let (listed, cursor) = doc.read_with(&opened.cx, |document, _| {
+        (document.rows.len(), document.position.cursor)
+    });
+    assert_eq!(listed, 500, "a click and the arrows keep the listed rows");
+    assert_eq!(cursor, Some(2), "the arrows move the cursor down the list");
+
+    doc.update(&mut opened.cx, |document, cx| {
+        document.scroll_to(200.0, 0.0, cx)
+    });
+    settle(&mut opened.cx);
+    let toggle = opened.cx.update(|_, cx| Modifiers::secondary_key(cx));
+    click(&mut opened, row(grid, 1.0), toggle);
+    let (listed, top, count) = doc.read_with(&opened.cx, |document, _| {
+        (
+            document.rows.len(),
+            document.position.top,
+            document.selection.count(),
+        )
+    });
+    assert_eq!(listed, 500, "a toggle keeps the listed rows");
+    assert_eq!(top, 200.0, "a toggle keeps the scroll position");
+    assert_eq!(count, 2, "the toggle adds the row to the selection");
+}
+
+#[gpui::test]
+fn a_sort_survives_a_relist_while_it_runs(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let doc = document(&mut opened);
+    let magnitude = column(&mut opened, "phot_g_mean_mag");
+
+    doc.update(&mut opened.cx, |document, cx| {
+        document.sort_by(magnitude, cx);
+        document.set_only_selected(true, cx);
+        document.set_only_selected(false, cx);
+    });
+    settle(&mut opened.cx);
+
+    let values = listed(&mut opened, "phot_g_mean_mag");
+    assert!(values.len() > ROWS / 2, "the rows are listed");
+    assert!(values.is_sorted(), "the rows follow the sort");
+}
+
+#[gpui::test]
+fn the_same_column_picked_twice_is_plotted(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let doc = document(&mut opened);
+    let ra = column(&mut opened, "ra");
+
+    doc.update(&mut opened.cx, |document, cx| {
+        document.set_column(0, Which::X, ra, cx);
+        document.set_column(0, Which::X, ra, cx);
+    });
+    settle(&mut opened.cx);
+
+    let label = doc.read_with(&opened.cx, |document, _| {
+        let series = document.plots[0].series.as_ref().expect("a series");
+        series.x.label.clone()
+    });
+    assert!(label.starts_with("ra"), "the plot draws ra, not {label}");
+}
+
+#[gpui::test]
+fn the_keyboard_chooses_an_axis_column(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let doc = document(&mut opened);
+    let column = |opened: &mut Opened| {
+        doc.read_with(&opened.cx, |document, _| document.plots[0].axes.x.column)
+    };
+    let before = column(&mut opened);
+
+    let workspace = opened.workspace.clone();
+    opened.cx.update(|window, cx| {
+        workspace.update(cx, |workspace, cx| {
+            workspace.settings = true;
+            workspace.fields[0].focus(window, cx);
+            cx.notify();
+        })
+    });
+    settle(&mut opened.cx);
+
+    press(&mut opened, "enter");
+    opened.cx.simulate_keystrokes("down");
+    press(&mut opened, "enter");
+
+    assert_eq!(
+        column(&mut opened),
+        before + 1,
+        "enter opens the list, down moves to the next column and enter picks it"
+    );
+    opened.cx.update(|window, cx| {
+        let workspace = workspace.read(cx);
+        assert!(workspace.menu.is_none(), "the list closes");
+        assert!(
+            workspace.fields[0].is_focused(window),
+            "focus returns to the field"
+        );
+    });
+}
+
+#[gpui::test]
+fn the_smallest_window_holds_every_pane(cx: &mut TestAppContext) {
+    let overflow = sample::fits_plus(&sample::gaia(ROWS, 1), &[("QUERY_STATUS", "OVERFLOW")]);
+    let mut opened = open_files(cx, vec![sample_file(overflow)]);
+
+    opened.workspace.update(&mut opened.cx, |workspace, cx| {
+        workspace.error = Some("No se pudo leer el archivo. ".repeat(20));
+        cx.notify();
+    });
+    let settings = bounds(&mut opened, "plot-settings");
+    click(&mut opened, settings.center(), Modifiers::none());
+
+    let smallest = super::smallest_window();
+    opened.cx.simulate_resize(smallest);
+    settle(&mut opened.cx);
+
+    let window = Bounds::new(point(px(0.0), px(0.0)), smallest);
+    let toolbar = bounds(&mut opened, "toolbar");
+    let settings = bounds(&mut opened, "plot-settings");
+    assert!(
+        toolbar.contains(&settings.origin) && settings.right() <= toolbar.right(),
+        "the settings button {settings:?} is inside the toolbar {toolbar:?}"
+    );
+
+    for pane in [
+        "toolbar",
+        "sidebar",
+        "plot-0",
+        "plot-1",
+        "grid",
+        "columns-pane",
+        "settings-panel",
+    ] {
+        let pane_bounds = bounds(&mut opened, pane);
+        assert!(
+            window.contains(&pane_bounds.origin)
+                && pane_bounds.right() <= window.right()
+                && pane_bounds.bottom() <= window.bottom(),
+            "{pane} {pane_bounds:?} is inside the window {window:?}"
+        );
+    }
+}
+
+fn press(opened: &mut Opened, key: &'static str) {
+    opened.cx.simulate_keystrokes(key);
+    let release = KeyUpEvent {
+        keystroke: Keystroke::parse(key).expect("a key"),
+    };
+    opened.cx.update(|window, cx| {
+        window.dispatch_event(release.to_platform_input(), cx);
+    });
+    settle(&mut opened.cx);
+}
+
+fn down(position: Point<Pixels>) -> PlatformInput {
+    MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+        first_mouse: false,
+    }
+    .to_platform_input()
+}
+
+fn drag(position: Point<Pixels>) -> PlatformInput {
+    MouseMoveEvent {
+        position,
+        pressed_button: Some(MouseButton::Left),
+        modifiers: Modifiers::none(),
+    }
+    .to_platform_input()
+}
+
+fn up(position: Point<Pixels>) -> PlatformInput {
+    MouseUpEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+    }
+    .to_platform_input()
+}
