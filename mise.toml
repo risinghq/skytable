@@ -1,0 +1,31 @@
+[tools]
+rust = { version = "1.100.1", components = "rustfmt,clippy" }
+"aqua:oxc-project/oxc/oxfmt" = "0.81.0"
+
+[tasks.install]
+description = "Fetch the crate dependencies pinned in Cargo.lock"
+run = "cargo fetch --locked"
+
+[tasks.fmt]
+description = "Format the workspace"
+run = ["cargo fmt --all", "oxfmt '**/*.md'"]
+
+[tasks.lint]
+description = "Check formatting and clippy"
+run = [
+  "cargo fmt --all --check",
+  "oxfmt --check '**/*.md'",
+  "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+]
+
+[tasks.test]
+description = "Run the workspace tests"
+run = "cargo test --locked --workspace --all-features"
+
+[tasks.check]
+description = "Run the lint and test tasks"
+run = [{ task = "lint" }, { task = "test" }]
+
+[tasks.bench]
+description = "Time loading, binning, shading and a lasso at 50,000 and 1,000,000 rows"
+run = "cargo run --locked --release -p skytable-core --features sample --example bench"
