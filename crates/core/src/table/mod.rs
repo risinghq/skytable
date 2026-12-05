@@ -1,18 +1,43 @@
+mod cell;
+mod order;
 mod stats;
 
+use std::borrow::Cow;
+
+use rayon::prelude::*;
+
+use crate::select::Selection;
+
+pub use cell::rounded;
+pub use order::{Direction, sort, visible};
 pub use stats::{Integer, Stats};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Precision {
+    Single,
+    Double,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Data {
-    Real(Vec<f64>),
-    Integer { values: Vec<i64>, null: Option<i64> },
-    Unsigned { values: Vec<u64>, null: Option<u64> },
+    Real {
+        values: Vec<f64>,
+        precision: Precision,
+    },
+    Integer {
+        values: Vec<i64>,
+        null: Option<i64>,
+    },
+    Unsigned {
+        values: Vec<u64>,
+        null: Option<u64>,
+    },
 }
 
 impl Data {
     pub fn len(&self) -> usize {
         match self {
-            Data::Real(values) => values.len(),
+            Data::Real { values, .. } => values.len(),
             Data::Integer { values, .. } => values.len(),
             Data::Unsigned { values, .. } => values.len(),
         }
@@ -33,16 +58,50 @@ pub struct Column {
 impl Column {
     pub fn reals(&self) -> Option<&[f64]> {
         match &self.data {
-            Data::Real(values) => Some(values),
+            Data::Real { values, .. } => Some(values),
             Data::Integer { .. } | Data::Unsigned { .. } => None,
         }
     }
 
-    pub fn stats(&self) -> Stats {
+    pub fn values(&self) -> Cow<'_, [f64]> {
         match &self.data {
-            Data::Real(values) => Stats::of_reals(values),
-            Data::Integer { values, null } => Stats::of_integers(values, *null),
-            Data::Unsigned { values, null } => Stats::of_integers(values, *null),
+            Data::Real { values, .. } => Cow::Borrowed(values),
+            Data::Integer { values, null } => Cow::Owned(as_reals(values, *null)),
+            Data::Unsigned { values, null } => Cow::Owned(as_reals(values, *null)),
+        }
+    }
+
+    pub fn is_missing(&self, row: usize) -> bool {
+        match &self.data {
+            Data::Real { values, .. } => !values[row].is_finite(),
+            Data::Integer { values, null } => Some(values[row]) == *null,
+            Data::Unsigned { values, null } => Some(values[row]) == *null,
+        }
+    }
+
+    pub fn cell(&self, row: usize) -> Option<String> {
+        if self.is_missing(row) {
+            return None;
+        }
+
+        Some(match &self.data {
+            Data::Real { values, precision } => cell::real(values[row], *precision),
+            Data::Integer { values, .. } => values[row].to_string(),
+            Data::Unsigned { values, .. } => values[row].to_string(),
+        })
+    }
+
+    pub fn stats(&self) -> Stats {
+        self.stats_within(None)
+    }
+
+    pub fn stats_within(&self, selection: Option<&Selection>) -> Stats {
+        let mask = selection.map(Selection::mask);
+
+        match &self.data {
+            Data::Real { values, .. } => Stats::of_reals(values, mask),
+            Data::Integer { values, null } => Stats::of_integers(values, *null, mask),
+            Data::Unsigned { values, null } => Stats::of_integers(values, *null, mask),
         }
     }
 
@@ -52,6 +111,19 @@ impl Column {
             None => self.name.clone(),
         }
     }
+}
+
+fn as_reals<T: Integer>(values: &[T], null: Option<T>) -> Vec<f64> {
+    values
+        .par_iter()
+        .map(|&value| {
+            if Some(value) == null {
+                f64::NAN
+            } else {
+                value.to_f64()
+            }
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,8 +164,19 @@ impl Table {
     }
 
     pub fn column(&self, name: &str) -> Option<&Column> {
+        self.position(name).map(|index| &self.columns[index])
+    }
+
+    pub fn position(&self, name: &str) -> Option<usize> {
         self.columns
             .iter()
-            .find(|c| c.name.eq_ignore_ascii_case(name))
+            .position(|c| c.name.eq_ignore_ascii_case(name))
+    }
+
+    pub fn stats(&self, selection: Option<&Selection>) -> Vec<Stats> {
+        self.columns
+            .par_iter()
+            .map(|column| column.stats_within(selection))
+            .collect()
     }
 }
