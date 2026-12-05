@@ -12,6 +12,11 @@ pub const TEXT_TITLE: Pixels = px(16.0);
 
 const NEUTRAL_HUE: f32 = 255.0;
 const ACCENT_HUE: f32 = 262.0;
+const WARNING_HUE: f32 = 80.0;
+
+pub const ROW: Pixels = px(24.0);
+pub const CONTROL: Pixels = px(28.0);
+pub const RADIUS: Pixels = px(6.0);
 
 pub fn neutral(step: u8) -> Rgba {
     let (lightness, chroma) = match step {
@@ -31,6 +36,26 @@ pub fn neutral(step: u8) -> Rgba {
 
 pub fn accent() -> Rgba {
     oklch(0.52, 0.19, ACCENT_HUE)
+}
+
+pub fn accent_soft() -> Rgba {
+    oklch(0.93, 0.04, ACCENT_HUE)
+}
+
+pub fn on_accent() -> Rgba {
+    oklch(0.99, 0.0, ACCENT_HUE)
+}
+
+pub fn warning_soft() -> Rgba {
+    oklch(0.95, 0.05, WARNING_HUE)
+}
+
+pub fn warning_line() -> Rgba {
+    oklch(0.78, 0.11, WARNING_HUE)
+}
+
+pub fn warning_ink() -> Rgba {
+    oklch(0.36, 0.07, WARNING_HUE)
 }
 
 pub fn density() -> Ramp {

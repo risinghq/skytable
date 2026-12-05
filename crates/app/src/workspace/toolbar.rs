@@ -1,0 +1,121 @@
+use gpui::prelude::FluentBuilder;
+use gpui::{
+    Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
+    StatefulInteractiveElement, Styled, div, px,
+};
+
+use super::Workspace;
+use crate::document::Document;
+use crate::widgets::{button, checkbox, disabled, tooltip};
+use crate::{text, theme};
+
+pub const HEIGHT: f32 = 48.0;
+
+pub fn render(
+    workspace: &Workspace,
+    doc: Option<&Entity<Document>>,
+    cx: &Context<Workspace>,
+) -> impl IntoElement {
+    let open = button("open", text::OPEN)
+        .on_click(cx.listener(|this, _, window, cx| this.open(window, cx)));
+
+    let mut bar = div()
+        .id("toolbar")
+        .debug_selector(|| "toolbar".into())
+        .role(Role::Toolbar)
+        .aria_label(text::TOOLBAR)
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(12.0))
+        .h(px(HEIGHT))
+        .px(px(16.0))
+        .bg(theme::neutral(1))
+        .border_b_1()
+        .border_color(theme::neutral(4))
+        .child(open);
+
+    let Some(doc) = doc else {
+        return bar;
+    };
+
+    let document = doc.read(cx);
+    let selecting = !document.selection.is_empty();
+    let only = document.only_selected;
+    let status = if selecting {
+        text::selected(document.selection.count(), document.total())
+    } else {
+        text::rows(document.total())
+    };
+
+    let name = div()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(document.data.name.clone());
+
+    let only_selected = {
+        let doc = doc.clone();
+
+        checkbox("only-selected", text::ONLY_SELECTED, only).on_click(move |_, _, cx| {
+            doc.update(cx, |document, cx| document.set_only_selected(!only, cx));
+        })
+    };
+
+    let clear = button("clear", text::CLEAR_SELECTION);
+    let clear = if selecting {
+        let doc = doc.clone();
+
+        clear.on_click(move |_, _, cx| {
+            doc.update(cx, |document, cx| document.clear_selection(cx));
+        })
+    } else {
+        disabled(clear, text::NO_ROWS_SELECTED)
+    };
+
+    let settings = button("settings", text::PLOT_SETTINGS)
+        .debug_selector(|| "plot-settings".into())
+        .aria_expanded(workspace.settings)
+        .when(workspace.settings, |button| {
+            button
+                .bg(theme::accent_soft())
+                .border_color(theme::accent())
+        })
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.settings = !this.settings;
+            this.menu = None;
+            cx.notify();
+        }));
+
+    bar = bar
+        .child(name)
+        .child(div().flex_1())
+        .when(!selecting, |bar| {
+            bar.child(
+                div()
+                    .id("hint")
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_color(theme::neutral(11))
+                    .tooltip(tooltip(text::HINT))
+                    .child(text::HINT),
+            )
+        })
+        .child(
+            div()
+                .id("status")
+                .role(Role::Status)
+                .font_features(theme::tabular())
+                .when(selecting, |status| status.font_weight(FontWeight::SEMIBOLD))
+                .child(status),
+        )
+        .child(only_selected)
+        .child(clear)
+        .child(settings);
+
+    bar
+}

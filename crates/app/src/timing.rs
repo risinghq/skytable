@@ -52,6 +52,6 @@ pub fn painted(plot: usize, took: Duration) {
     report(format_args!("plot {plot} painted in {:.1} ms", ms(took)));
 }
 
-fn ms(duration: Duration) -> f64 {
+pub fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1e3
 }

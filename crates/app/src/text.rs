@@ -1,0 +1,237 @@
+use std::io::ErrorKind;
+
+use skytable_core::fits::ReadError;
+use skytable_core::plot::{Axes, Diagram, diagram};
+use skytable_core::table::Table;
+
+const GROUP_SEPARATOR: char = '\u{a0}';
+
+pub fn count(n: usize) -> String {
+    let digits = n.to_string();
+
+    if digits.len() <= 4 {
+        return digits;
+    }
+
+    let mut grouped = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            grouped.push(GROUP_SEPARATOR);
+        }
+        grouped.push(digit);
+    }
+
+    grouped
+}
+
+pub fn rows(rows: usize) -> String {
+    match rows {
+        1 => "1 fila".into(),
+        n => format!("{} filas", count(n)),
+    }
+}
+
+pub fn selected(selected: usize, total: usize) -> String {
+    match selected {
+        1 => format!("1 de {} seleccionada", rows(total)),
+        n => format!("{} de {} seleccionadas", count(n), rows(total)),
+    }
+}
+
+pub fn selection_name(number: usize) -> String {
+    format!("Selección {number}")
+}
+
+pub fn plot_title(table: &Table, axes: Axes) -> String {
+    let x = &table.columns()[axes.x.column];
+    let y = &table.columns()[axes.y.column];
+
+    match diagram(x, y) {
+        Diagram::ColourMagnitude => "Diagrama color-magnitud".into(),
+        Diagram::Sky => "Posición en el cielo".into(),
+        Diagram::Scatter => format!("{} frente a {}", y.name, x.name),
+    }
+}
+
+pub fn plot_name(index: usize) -> String {
+    format!("Gráfico {}", index + 1)
+}
+
+pub fn sort_hint(column: &str) -> String {
+    format!("Ordenar por {column}")
+}
+
+pub fn column_choice(axis: &str, column: &str) -> String {
+    format!("{axis}: {column}. Elegir otra columna")
+}
+
+pub fn invert(axis: &str) -> String {
+    format!("Invertir el {}", axis.to_lowercase())
+}
+
+pub fn close_table(name: &str) -> String {
+    format!("Cerrar {name}")
+}
+
+pub fn restore_selection(name: &str) -> String {
+    format!("Restaurar «{name}»")
+}
+
+pub fn delete_selection(name: &str) -> String {
+    format!("Eliminar «{name}»")
+}
+
+pub fn loading(name: &str) -> String {
+    format!("Cargando {name}…")
+}
+
+pub fn row_label(row: usize) -> String {
+    format!("Fila {}", count(row + 1))
+}
+
+pub fn read_error(name: &str, error: &ReadError) -> String {
+    let reason = match error {
+        ReadError::Io(e) if e.kind() == ErrorKind::NotFound => "el archivo no existe".into(),
+        ReadError::Io(e) if e.kind() == ErrorKind::PermissionDenied => {
+            "no hay permiso para leer el archivo".into()
+        }
+        ReadError::Io(_) => "no se pudo leer el archivo".into(),
+        ReadError::Fits(_) => "no es un archivo FITS válido".into(),
+        ReadError::NoTable => "el archivo no contiene una tabla binaria".into(),
+        ReadError::TooLarge { .. } => {
+            "la cabecera describe más filas de las que contiene el archivo".into()
+        }
+        ReadError::TooManyColumns { .. } => {
+            "la cabecera describe más de 999 columnas, el máximo de FITS".into()
+        }
+        ReadError::Short { name, .. } => format!("la columna {name} está incompleta"),
+    };
+
+    format!("No se pudo abrir {name}: {reason}.")
+}
+
+pub const OPEN: &str = "Abrir archivo…";
+pub const OPEN_TITLE: &str = "Abrir una tabla FITS";
+pub const FITS_FILTER: &str = "Tablas FITS";
+pub const ALL_FILTER: &str = "Todos los archivos";
+pub const START: &str = "Abra un archivo FITS con una tabla binaria para empezar.";
+pub const HINT: &str = "Dibuje un lazo en un gráfico o pulse filas de la tabla para seleccionar";
+
+pub const DISMISS: &str = "Cerrar aviso";
+pub const RESIZE: &str = "Arrastre para cambiar el tamaño";
+pub const SIDEBAR: &str = "Tablas y selecciones";
+pub const TOOLBAR: &str = "Barra de herramientas";
+
+pub const TABLES: &str = "Tablas";
+pub const NO_TABLES: &str = "Ninguna tabla abierta.";
+pub const SELECTIONS: &str = "Selecciones guardadas";
+pub const NO_SELECTIONS: &str = "Seleccione filas y guárdelas con un nombre para volver a ellas.";
+pub const SELECTION_NAME: &str = "Nombre de la selección";
+pub const SAVE_SELECTION: &str = "Guardar selección";
+pub const SAVE_DISABLED: &str = "Seleccione filas antes de guardar";
+pub const CLEAR_SELECTION: &str = "Limpiar selección";
+pub const ONLY_SELECTED: &str = "Mostrar solo la selección";
+pub const PLOT_SETTINGS: &str = "Ajustes de gráficos";
+pub const CLOSE_SETTINGS: &str = "Cerrar ajustes";
+
+pub const TRUNCATED_TITLE: &str = "Resultado truncado.";
+pub const TRUNCATED: &str = "El archivo marca QUERY_STATUS = OVERFLOW: la consulta llegó a su límite de filas. La forma del cielo no es representativa de la región consultada.";
+
+pub const ZOOM_IN: &str = "Acercar";
+pub const ZOOM_OUT: &str = "Alejar";
+pub const FULL_VIEW: &str = "Vista completa";
+pub const PLOT_HELP: &str = "Arrastre con el botón izquierdo para dibujar un lazo, con el derecho para desplazar, y use la rueda para acercar.";
+pub const NO_PLOT: &str = "La tabla no tiene columnas numéricas para dibujar.";
+
+pub const AXIS_X: &str = "Eje X";
+pub const AXIS_Y: &str = "Eje Y";
+pub const RESTORE_AXES: &str = "Restablecer ejes";
+
+pub const TABLE_LABEL: &str = "Filas de la tabla";
+pub const SCROLL_ROWS: &str = "Desplazar las filas";
+pub const SCROLL_COLUMNS: &str = "Desplazar las columnas";
+pub const ROW_NUMBER: &str = "Fila";
+pub const MISSING: &str = "—";
+pub const MISSING_LABEL: &str = "sin valor";
+pub const NO_ROWS_SELECTED: &str = "No hay filas seleccionadas.";
+
+pub const COLUMNS: &str = "Columnas";
+pub const COLUMN: &str = "Columna";
+pub const UNIT: &str = "Unidad";
+pub const MIN: &str = "Mín.";
+pub const MAX: &str = "Máx.";
+pub const MEAN: &str = "Media";
+pub const MEDIAN: &str = "Mediana";
+pub const MISSING_COUNT: &str = "Vacíos";
+pub const SELECTED_ROWS: &str = "Selección";
+pub const COMPUTING: &str = "calculando…";
+
+#[cfg(test)]
+mod tests {
+    use skytable_core::plot::Axis;
+    use skytable_core::table::{Column, Data, Precision};
+
+    use super::*;
+
+    #[test]
+    fn groups_digits_the_spanish_way() {
+        let cases = [
+            ("single digit", 7, "7"),
+            ("four digits stay together", 7149, "7149"),
+            ("five digits", 50_000, "50\u{a0}000"),
+            ("seven digits", 1_000_000, "1\u{a0}000\u{a0}000"),
+            ("six digits", 144_275, "144\u{a0}275"),
+        ];
+
+        for (name, n, want) in cases {
+            assert_eq!(count(n), want, "{name}");
+        }
+    }
+
+    #[test]
+    fn titles_a_plot_by_its_pair_of_columns() {
+        let names = ["ra", "dec", "parallax", "bp_rp", "phot_g_mean_mag"];
+        let columns = names
+            .iter()
+            .map(|name| Column {
+                name: name.to_string(),
+                unit: None,
+                data: Data::Real {
+                    values: vec![1.0],
+                    precision: Precision::Double,
+                },
+            })
+            .collect();
+        let table = Table::new(1, columns).expect("a one-row table");
+
+        let cases = [
+            ("the sky", "ra", "dec", "Posición en el cielo"),
+            (
+                "a longitude against another column",
+                "ra",
+                "parallax",
+                "parallax frente a ra",
+            ),
+            (
+                "colour against magnitude",
+                "bp_rp",
+                "phot_g_mean_mag",
+                "Diagrama color-magnitud",
+            ),
+            ("any other pair", "parallax", "dec", "dec frente a parallax"),
+        ];
+
+        for (name, x, y, want) in cases {
+            let axis = |column: &str| Axis {
+                column: table.position(column).expect("the column"),
+                inverted: false,
+            };
+            let axes = Axes {
+                x: axis(x),
+                y: axis(y),
+            };
+
+            assert_eq!(plot_title(&table, axes), want, "{name}");
+        }
+    }
+}

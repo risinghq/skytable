@@ -2,9 +2,9 @@ use gpui::{
     App, Bounds, Hsla, Pixels, Point, SharedString, TextAlign, TextRun, Window, fill, font,
     outline, point, px, size,
 };
-use skytable_core::plot::{Ticks, ticks};
+use skytable_core::plot::{Ticks, View, ticks};
 
-use crate::dataset::{Axes, Axis};
+use crate::document::{Series, Values};
 use crate::theme;
 
 const TICK: Pixels = px(5.0);
@@ -17,8 +17,8 @@ enum Anchor {
     End,
 }
 
-pub fn paint(area: Bounds<Pixels>, axes: &Axes, window: &mut Window, cx: &mut App) {
-    let (x_axis, y_axis) = (&axes.x, &axes.y);
+pub fn paint(area: Bounds<Pixels>, series: &Series, view: View, window: &mut Window, cx: &mut App) {
+    let (x_axis, y_axis) = (&series.x, &series.y);
     let line = theme::neutral(8);
     let muted = theme::neutral(11);
     let ink = theme::neutral(12);
@@ -31,12 +31,12 @@ pub fn paint(area: Bounds<Pixels>, axes: &Axes, window: &mut Window, cx: &mut Ap
     let left = area.left();
 
     let x_ticks = ticks(
-        x_axis.scale.low(),
-        x_axis.scale.high(),
+        view.x.low(),
+        view.x.high(),
         (width / 90.0).max(2.0) as usize,
     );
     for &value in &x_ticks.values {
-        let x = left + px(x_axis.scale.fraction(value) as f32 * width);
+        let x = left + px(view.x.fraction(value) as f32 * width);
 
         window.paint_quad(fill(
             Bounds::new(point(x, bottom), size(px(1.0), TICK)),
@@ -54,12 +54,12 @@ pub fn paint(area: Bounds<Pixels>, axes: &Axes, window: &mut Window, cx: &mut Ap
     }
 
     let y_ticks = ticks(
-        y_axis.scale.low(),
-        y_axis.scale.high(),
+        view.y.low(),
+        view.y.high(),
         (height / 60.0).max(2.0) as usize,
     );
     for &value in &y_ticks.values {
-        let y = area.top() + px(y_axis.scale.fraction(value) as f32 * height);
+        let y = area.top() + px(view.y.fraction(value) as f32 * height);
 
         window.paint_quad(fill(
             Bounds::new(point(left - TICK, y), size(TICK, px(1.0))),
@@ -96,7 +96,7 @@ pub fn paint(area: Bounds<Pixels>, axes: &Axes, window: &mut Window, cx: &mut Ap
     );
 }
 
-fn label(ticks: &Ticks, axis: &Axis, value: f64) -> String {
+fn label(ticks: &Ticks, axis: &Values, value: f64) -> String {
     match axis.period {
         Some(period) => ticks.label(value.rem_euclid(period)),
         None => ticks.label(value),
