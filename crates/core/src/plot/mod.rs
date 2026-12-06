@@ -7,7 +7,7 @@ mod shade;
 mod ticks;
 mod wrap;
 
-pub use axes::{Axes, Axis, Diagram, defaults, diagram, period};
+pub use axes::{Axes, Axis, Diagram, defaults, diagram, period, sky};
 pub use counts::Counts;
 pub use density::Density;
 pub use histogram::Histogram;

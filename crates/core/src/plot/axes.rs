@@ -70,10 +70,13 @@ pub fn period(column: &Column) -> Option<f64> {
     (named && in_degrees).then_some(FULL_TURN)
 }
 
+pub fn sky(table: &Table) -> Option<(usize, usize)> {
+    SKY.iter().find_map(|&(lon, lat)| pair(table, lon, lat))
+}
+
 pub fn defaults(table: &Table) -> Option<[Axes; 2]> {
-    let pair = |x: &str, y: &str| Some((table.position(x)?, table.position(y)?));
-    let sky = SKY.iter().find_map(|&(x, y)| pair(x, y));
-    let colour_magnitude = pair(COLOUR_MAGNITUDE.0, COLOUR_MAGNITUDE.1);
+    let sky = sky(table);
+    let colour_magnitude = pair(table, COLOUR_MAGNITUDE.0, COLOUR_MAGNITUDE.1);
 
     let taken = |index: usize| sky.is_some_and(|(x, y)| index == x || index == y);
     let varying: Vec<usize> = (0..table.columns().len())
@@ -139,6 +142,10 @@ pub fn defaults(table: &Table) -> Option<[Axes; 2]> {
     };
 
     Some([first, second])
+}
+
+fn pair(table: &Table, x: &str, y: &str) -> Option<(usize, usize)> {
+    Some((table.position(x)?, table.position(y)?))
 }
 
 fn varies(column: &Column) -> bool {
