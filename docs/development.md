@@ -7,7 +7,7 @@ mise run fmt     # format Rust and markdown
 mise run lint    # check formatting and clippy
 mise run test    # run the tests
 mise run check   # lint, then test
-mise run bench   # time load, statistics, plots, lasso and sort at 50,000 and 1,000,000 rows
+mise run bench   # time load, statistics, plots, histograms, lasso, range and sort at 50,000 and 1,000,000 rows
 ```
 
 After those steps, the bench times the two examples in
@@ -51,12 +51,14 @@ takes:
 
 - loading the file;
 - placing each plot's rows on its pixels, and counting and shading them;
-- sorting, applying a lasso and computing the statistics of the selected rows;
-- the time a lasso release takes on the UI thread;
-- the time from a load, a sort, a scroll or a lasso to the start of the frame
-  that shows it;
-- the time to paint each plot, and the interval between frames while a lasso is
-  drawn.
+- counting the histogram's bins;
+- sorting, applying a lasso or a range and computing the statistics of the
+  selected rows;
+- the time a lasso or range release takes on the UI thread;
+- the time from a load, a sort, a scroll, a lasso or a range to the start of the
+  frame that shows it;
+- the time to paint each plot and the histogram, and the interval between frames
+  while a lasso or a range is dragged.
 
 With `ZED_MEASUREMENTS=1`, GPUI also prints the `frame duration` of each frame
 it draws and presents. A change is visible after its "until the frame" time plus

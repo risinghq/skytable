@@ -3,8 +3,8 @@
 skytable is a Cargo workspace of four crates:
 
 - [`skytable-core`](../crates/core) reads tables, computes column statistics,
-  sorts and filters rows, bins points into density grids and selects rows with a
-  lasso. It has no UI dependency.
+  sorts and filters rows, bins points into density grids and histograms, and
+  selects rows with a lasso or a range of values. It has no UI dependency.
 - [`skytable-expr`](../crates/expr) parses and evaluates the
   [expression language](expressions.md) over columns its caller lends it. It
   depends on none of the other crates, and none of them uses it.
@@ -28,6 +28,10 @@ flowchart LR
     selection[Selection] --> shade
     shade --> image[RenderImage]
     image --> frame[Frame]
+    dataset --> values[Values]
+    values --> histogram[plot::Histogram]
+    selection --> histogram
+    histogram --> frame
     dataset --> grid[Grid]
     selection --> grid
 ```
@@ -53,18 +57,23 @@ flowchart LR
    table's column widths and picks the plot axes with
    [`plot::defaults`](../crates/core/src/plot/axes.rs). The defaults are the
    colour-magnitude diagram and the sky plot. A table without those columns gets
-   pairs of varying numeric columns that are not errors or identifiers.
-4. A [`Series`](../crates/app/src/document/series.rs) holds the values of one
-   plot's two columns and fits a [`Scale`](../crates/core/src/plot/scale.rs) to
-   each. A scale maps its `start` to the left or top edge, so an axis runs in
-   either direction: magnitude grows downward and right ascension grows
+   pairs of varying numeric columns that are not errors or identifiers. The
+   histogram starts on the first plot's vertical column.
+4. [`Values`](../crates/app/src/document/series.rs) hold one column as `f64` and
+   fit a [`Scale`](../crates/core/src/plot/scale.rs) to it. A `Series` holds the
+   values of one plot's two columns, and the histogram holds the values of its
+   one column. A scale maps its `start` to the left or top edge, so an axis runs
+   in either direction: magnitude grows downward and right ascension grows
    leftward. Right ascension is periodic. When its values leave a wider gap
    inside the circle than across 0°, [`unwrap`](../crates/core/src/plot/wrap.rs)
    adds 360° to the angles below that gap, so a region that crosses 0° is
    plotted in one piece. The axis labels show the angles modulo 360°.
 5. A [`Document`](../crates/app/src/document/mod.rs) is one open table. It owns
-   the dataset, the selection, the saved selections, the row order, the scroll
-   position and each plot's axes, view and raster. The
+   the dataset, the selection, the saved selections, the row order and the
+   scroll position. Each [plot](../crates/app/src/document/plots.rs) keeps its
+   axes, view and raster, and the
+   [histogram](../crates/app/src/document/histogram.rs) keeps its column, bin
+   count, count scale, view and bins. The
    [`Workspace`](../crates/app/src/workspace/mod.rs) holds the open documents
    and lays out the toolbar, the sidebar, the plots, the table, the column list
    and the settings panel.
@@ -79,23 +88,38 @@ flowchart LR
    maps each count to a colour on a logarithmic ramp and mixes it towards the
    highlight ramp by the selected share of the cell. Placing the rows and
    shading run in parallel with `rayon`.
-7. The [plot](../crates/app/src/plot/mod.rs) paints the newest image, then its
-   [axes](../crates/app/src/plot/axes.rs) with
+7. The [scatter plot](../crates/app/src/plot/scatter.rs) paints the newest
+   image, then its [axes](../crates/app/src/plot/axes.rs) with
    [ticks](../crates/core/src/plot/ticks.rs), then the lasso being drawn. While
    a zoom or pan waits for its raster, the plot stretches the previous image to
    where its view now falls.
+8. The histogram asks its document for bins. The key is the values, the span of
+   the view, the bin count and the selection generation.
+   [`plot::Histogram`](../crates/core/src/plot/histogram.rs) splits the span
+   into equal bins and counts, in parallel chunks, every row and every selected
+   row in each bin, and the rows without a finite value. Rows outside the span
+   are not counted, so a zoom bins only the rows in view.
+   [`Counts`](../crates/core/src/plot/counts.rs) maps a count to a bar height,
+   linear from zero or logarithmic from one row, and picks whole-row ticks. The
+   [histogram pane](../crates/app/src/plot/histogram.rs) paints the bars with
+   quads. While new bins are counted, it draws the previous bins at their own
+   edges. Above the bars, the count of rows without a value takes the longest
+   wording that fits beside the axis title or the legend.
+9. [`plot/mod.rs`](../crates/app/src/plot/mod.rs) builds the frame that the
+   plots and the histogram share: the header with its title, zoom and full-view
+   buttons, the drawing area and its mouse listeners.
 
 ## Work off the UI thread
 
 Every pass over all rows runs on GPUI's background executor: loading, building a
-series, rasters, the lasso test, selection statistics, sorting and filtering.
-The UI thread starts the job and stores its result. Each kind of job carries a
-request counter, and a result that a newer request has replaced is dropped. The
-row order and the list of shown rows have separate counters, so a new list does
-not cancel a sort that is still running. A series records its two columns. When
-a plot is set back to the columns whose series is still building, it waits for
-that build. Replaced images go to a retired list that the workspace frees on its
-next frame.
+series or the histogram's values, rasters, histogram bins, the lasso and range
+tests, selection statistics, sorting and filtering. The UI thread starts the job
+and stores its result. Each kind of job carries a request counter, and a result
+that a newer request has replaced is dropped. The row order and the list of
+shown rows have separate counters, so a new list does not cancel a sort that is
+still running. A series records its two columns. When a plot is set back to the
+columns whose series is still building, it waits for that build. Replaced images
+go to a retired list that the workspace frees on its next frame.
 
 ## The table
 
@@ -116,27 +140,33 @@ of the selected rows.
 
 ## Selecting rows
 
-Each painted frame registers the plot's mouse listeners. A press inside a plot
-starts a lasso, and each drag reports a point as a fraction of the plot area.
-Events that arrive between two frames reach the same listeners, so a fast drag
-loses no points.
+Each painted frame registers the mouse listeners of the plots and the histogram.
+A press inside a plot starts a lasso, and a press inside the histogram starts a
+range. Each drag reports a point as a fraction of the drawing area. Events that
+arrive between two frames reach the same listeners, so a fast drag loses no
+points. A new lasso or range clears the one before it.
+[`gesture.rs`](../crates/app/src/document/gesture.rs) holds the strokes, zoom
+and pan of both kinds of pane.
 
 On release, the document turns the fractions into data coordinates through the
-plot's view and builds a [`Lasso`](../crates/core/src/select/lasso.rs) on a
-background thread. The lasso tests the rows in parallel with an even-odd
-crossing count. It skips rows outside its bounding box and checks only the edges
-in the row's horizontal band. The resulting
+pane's view and tests the rows on a background thread. A
+[`Lasso`](../crates/core/src/select/lasso.rs) tests them in parallel with an
+even-odd crossing count. It skips rows outside its bounding box and checks only
+the edges in the row's horizontal band. An
+[`Interval`](../crates/core/src/select/interval.rs) keeps the rows whose value
+lies between its two ends, both included. A release without movement makes an
+empty selection. The resulting
 [`Selection`](../crates/core/src/select/selection.rs) is a mask with one entry
 per row. The table scrolls to the first selected row.
 
 A click on a table row selects that row, and the selection extends or toggles
-from there. A click replaces a lasso that is still being tested. It does not
-change the list of shown rows: with only the selected rows shown, the list
-changes on a lasso, a restored or cleared selection, a sort or the checkbox, so
-the rows stay in place while the user picks among them. Every new selection
-bumps the generation, so both plots count and shade again, and starts the
-statistics of the selected rows. Saved selections are shared masks held in the
-document.
+from there. A click replaces a lasso or a range that is still being tested. It
+does not change the list of shown rows: with only the selected rows shown, the
+list changes on a lasso, a range, a restored or cleared selection, a sort or the
+checkbox, so the rows stay in place while the user picks among them. Every new
+selection bumps the generation, so both plots count and shade again, the
+histogram counts its selected rows, and the statistics of the selected rows
+start. Saved selections are shared masks held in the document.
 
 ## Interface
 
@@ -151,9 +181,10 @@ to it when the window narrows. GPUI takes a window's minimum size only when it
 opens the window, so the minimum is the largest layout: every pane at its
 minimum, the settings panel open and both notices shown. Notices and the
 toolbar's text keep to one line, cut with an ellipsis, with the full text in a
-tooltip. The column list of an axis is a list box: the arrow, Home and End keys
-move through it, Enter chooses, and Escape closes it and returns focus to the
-field.
+tooltip. The column list of an axis or of the histogram is a list box: the
+arrow, Home and End keys move through it, Enter chooses, and Escape closes it
+and returns focus to the field. The bin count is a spin button that the − and +
+buttons step through a fixed list from 10 to 500.
 
 **Abrir archivo…** and Ctrl+O open the system file dialog through
 [`rfd`](https://docs.rs/rfd). On Linux the dialog comes from the XDG desktop

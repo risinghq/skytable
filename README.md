@@ -2,8 +2,8 @@
 
 skytable is a desktop app for exploring star tables, such as Gaia query results.
 It opens FITS binary tables and shows each one in a single window: the rows, the
-statistics of every column and two linked density plots. Its interface is in
-Spanish.
+statistics of every column, two linked density plots and a histogram. Its
+interface is in Spanish.
 
 ## Install
 
@@ -63,14 +63,21 @@ mise run check
   axis.
 - Shades each plot by point density on a logarithmic scale, so dense regions
   keep their structure and a single point stays visible.
-- Zooms each plot with the mouse wheel or the − and + buttons, and pans it by
-  dragging with the right or middle button. **Vista completa** shows every row
-  again.
-- Selects rows with a lasso drawn in either plot, or with a click on a table
-  row. Ctrl+click (Cmd+click on macOS) adds or removes a row, and Shift+click or
-  Shift+↑↓ extends the selection. The selection is highlighted in both plots and
-  in the table, and **Mostrar solo la selección** hides the other rows. Escape
-  or **Limpiar selección** clears it.
+- Draws a histogram of one numeric column, by default the magnitude of the first
+  plot. **Ajustes de gráficos** chooses its column and its number of bins, and
+  shows the counts on a logarithmic axis. Rows without a value are left out and
+  counted above the bars. With a selection, the selected rows of each bin are
+  drawn over all its rows.
+- Zooms each plot and the histogram with the mouse wheel or the − and + buttons,
+  and pans them by dragging with the right or middle button. The histogram zooms
+  and pans along its values, bins the rows in view, and fits its count axis to
+  the tallest bin. **Vista completa** shows every row again.
+- Selects rows with a lasso drawn in either plot, a range dragged on the
+  histogram, or a click on a table row. Ctrl+click (Cmd+click on macOS) adds or
+  removes a row, and Shift+click or Shift+↑↓ extends the selection. The
+  selection is highlighted in both plots, the histogram and the table, and
+  **Mostrar solo la selección** hides the other rows. Escape or **Limpiar
+  selección** clears it.
 - Saves a selection under a name while the table is open. A click on a saved
   selection brings it back.
 - Computes columns such as `phot_g_mean_mag + 5 * log10(parallax) - 10` and
