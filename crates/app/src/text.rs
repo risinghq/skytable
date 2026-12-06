@@ -57,6 +57,27 @@ pub fn plot_name(index: usize) -> String {
     format!("Gráfico {}", index + 1)
 }
 
+pub fn histogram_title(column: &str) -> String {
+    format!("Histograma de {column}")
+}
+
+pub fn missing_rows(missing: usize, selected: Option<usize>) -> Vec<String> {
+    let rows = match missing {
+        0 => "Ninguna fila sin valor".to_string(),
+        1 => "1 fila sin valor".to_string(),
+        n => format!("{} filas sin valor", count(n)),
+    };
+    let short = format!("{} sin valor", count(missing));
+
+    match selected {
+        Some(selected) if missing > 0 => {
+            let full = format!("{rows}, {} en la selección", count(selected));
+            vec![full, rows, short]
+        }
+        _ => vec![rows, short],
+    }
+}
+
 pub fn sort_hint(column: &str) -> String {
     format!("Ordenar por {column}")
 }
@@ -115,7 +136,7 @@ pub const OPEN_TITLE: &str = "Abrir una tabla FITS";
 pub const FITS_FILTER: &str = "Tablas FITS";
 pub const ALL_FILTER: &str = "Todos los archivos";
 pub const START: &str = "Abra un archivo FITS con una tabla binaria para empezar.";
-pub const HINT: &str = "Dibuje un lazo en un gráfico o pulse filas de la tabla para seleccionar";
+pub const HINT: &str = "Dibuje un lazo en un gráfico, arrastre un intervalo en el histograma o pulse filas de la tabla para seleccionar";
 
 pub const DISMISS: &str = "Cerrar aviso";
 pub const RESIZE: &str = "Arrastre para cambiar el tamaño";
@@ -146,6 +167,16 @@ pub const NO_PLOT: &str = "La tabla no tiene columnas numéricas para dibujar.";
 pub const AXIS_X: &str = "Eje X";
 pub const AXIS_Y: &str = "Eje Y";
 pub const RESTORE_AXES: &str = "Restablecer ejes";
+
+pub const HISTOGRAM: &str = "Histograma";
+pub const HISTOGRAM_HELP: &str = "Arrastre con el botón izquierdo para seleccionar un intervalo, con el derecho para desplazar, y use la rueda para acercar.";
+pub const COUNT_AXIS: &str = "Filas";
+pub const ALL_ROWS: &str = "Todas";
+pub const BINS: &str = "Intervalos";
+pub const FEWER_BINS: &str = "Menos intervalos";
+pub const MORE_BINS: &str = "Más intervalos";
+pub const LOG_COUNTS: &str = "Recuento en escala logarítmica";
+pub const RESTORE_HISTOGRAM: &str = "Restablecer histograma";
 
 pub const TABLE_LABEL: &str = "Filas de la tabla";
 pub const SCROLL_ROWS: &str = "Desplazar las filas";

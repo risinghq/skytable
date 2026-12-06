@@ -1,0 +1,175 @@
+use std::sync::Arc;
+
+use gpui::{AppContext, Context};
+use skytable_core::plot::{Axes, View};
+
+use super::raster::{self, Raster, RasterKey};
+use super::{Document, Fraction, Series, Which};
+
+pub struct Plot {
+    pub axes: Axes,
+    pub defaults: Axes,
+    pub series: Option<Arc<Series>>,
+    pub view: View,
+    pub raster: Option<Raster>,
+    pub lasso: Vec<Fraction>,
+    pending: bool,
+    request: u64,
+}
+
+impl Plot {
+    pub fn new(axes: Axes, series: Series) -> Self {
+        Self {
+            axes,
+            defaults: axes,
+            view: series.full(axes),
+            series: Some(Arc::new(series)),
+            raster: None,
+            lasso: Vec::new(),
+            pending: false,
+            request: 0,
+        }
+    }
+
+    pub fn full(&self) -> Option<View> {
+        self.series.as_ref().map(|series| series.full(self.axes))
+    }
+}
+
+impl Document {
+    pub fn set_column(&mut self, plot: usize, which: Which, column: usize, cx: &mut Context<Self>) {
+        let Some(state) = self.plots.get(plot) else {
+            return;
+        };
+
+        let mut axes = state.axes;
+        match which {
+            Which::X => axes.x.column = column,
+            Which::Y => axes.y.column = column,
+        }
+
+        self.set_axes(plot, axes, cx);
+    }
+
+    pub fn restore_axes(&mut self, plot: usize, cx: &mut Context<Self>) {
+        if let Some(defaults) = self.plots.get(plot).map(|state| state.defaults) {
+            self.set_axes(plot, defaults, cx);
+        }
+    }
+
+    fn set_axes(&mut self, plot: usize, axes: Axes, cx: &mut Context<Self>) {
+        let Some(state) = self.plots.get_mut(plot) else {
+            return;
+        };
+
+        let drawn = state.series.clone().filter(|series| series.draws(axes));
+        let building = state
+            .series
+            .as_ref()
+            .is_some_and(|series| !series.draws(state.axes))
+            && state.axes.columns() == axes.columns();
+        state.axes = axes;
+        state.lasso.clear();
+        cx.notify();
+
+        if let Some(series) = drawn {
+            state.request += 1;
+            state.view = series.full(axes);
+            return;
+        }
+        if building {
+            return;
+        }
+
+        state.request += 1;
+        let request = state.request;
+        let data = self.data.clone();
+        let job = cx.background_spawn(async move { Series::new(&data.table, axes) });
+
+        cx.spawn(async move |this, cx| {
+            let series = job.await;
+
+            this.update(cx, |this, cx| {
+                let state = &mut this.plots[plot];
+                if state.request != request {
+                    return;
+                }
+
+                state.view = series.full(state.axes);
+                state.series = Some(Arc::new(series));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub fn invert(&mut self, plot: usize, which: Which, cx: &mut Context<Self>) {
+        let Some(state) = self.plots.get_mut(plot) else {
+            return;
+        };
+
+        match which {
+            Which::X => {
+                state.axes.x.inverted = !state.axes.x.inverted;
+                state.view.x = state.view.x.reversed();
+            }
+            Which::Y => {
+                state.axes.y.inverted = !state.axes.y.inverted;
+                state.view.y = state.view.y.reversed();
+            }
+        }
+
+        cx.notify();
+    }
+
+    pub fn want_raster(&mut self, plot: usize, size: (u32, u32), cx: &mut Context<Self>) {
+        let generation = self.generation;
+        let selection = self.selection.clone();
+        let Some(state) = self.plots.get_mut(plot) else {
+            return;
+        };
+        let Some(series) = state.series.clone() else {
+            return;
+        };
+
+        let key = RasterKey {
+            series: series.id,
+            view: state.view,
+            size,
+            generation,
+        };
+        let current = state
+            .raster
+            .as_ref()
+            .is_some_and(|raster| raster.key == key);
+        if state.pending || current {
+            return;
+        }
+
+        let binned = state
+            .raster
+            .as_ref()
+            .and_then(|raster| raster.reusable(&key));
+        state.pending = true;
+
+        let job =
+            cx.background_spawn(async move { raster::build(&series, binned, key, &selection) });
+
+        cx.spawn(async move |this, cx| {
+            let raster = job.await;
+
+            this.update(cx, |this, cx| {
+                let state = &mut this.plots[plot];
+                state.pending = false;
+
+                if let Some(old) = state.raster.replace(raster) {
+                    this.retired.borrow_mut().push(old.image);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}

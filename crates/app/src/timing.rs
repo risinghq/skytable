@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 thread_local! {
     static PENDING: Cell<Option<(Instant, &'static str)>> = const { Cell::new(None) };
-    static LAST_LASSO_FRAME: Cell<Option<Instant>> = const { Cell::new(None) };
+    static LAST_DRAG_FRAME: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 pub fn enabled() -> bool {
@@ -33,23 +33,20 @@ pub fn frame_started() {
     }
 }
 
-pub fn lasso_frame() {
+pub fn drag_frame() {
     let now = Instant::now();
 
-    if let Some(last) = LAST_LASSO_FRAME.replace(Some(now)) {
-        report(format_args!(
-            "lasso frame interval {:.1} ms",
-            ms(now - last)
-        ));
+    if let Some(last) = LAST_DRAG_FRAME.replace(Some(now)) {
+        report(format_args!("drag frame interval {:.1} ms", ms(now - last)));
     }
 }
 
-pub fn lasso_ended() {
-    LAST_LASSO_FRAME.set(None);
+pub fn drag_ended() {
+    LAST_DRAG_FRAME.set(None);
 }
 
-pub fn painted(plot: usize, took: Duration) {
-    report(format_args!("plot {plot} painted in {:.1} ms", ms(took)));
+pub fn painted(pane: &str, took: Duration) {
+    report(format_args!("{pane} painted in {:.1} ms", ms(took)));
 }
 
 pub fn ms(duration: Duration) -> f64 {

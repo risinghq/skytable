@@ -1,24 +1,59 @@
 use gpui::{
-    App, Bounds, Hsla, Pixels, Point, SharedString, TextAlign, TextRun, Window, fill, font,
-    outline, point, px, size,
+    App, Bounds, Hsla, Pixels, Point, ShapedLine, SharedString, TextAlign, TextRun, Window, fill,
+    font, outline, point, px, size,
 };
-use skytable_core::plot::{Ticks, View, ticks};
+use skytable_core::plot::{Scale, ticks};
 
-use crate::document::{Series, Values};
+use crate::document::Values;
 use crate::theme;
 
 const TICK: Pixels = px(5.0);
 const GAP: Pixels = px(4.0);
+const X_SPACING: f32 = 90.0;
+const Y_SPACING: f32 = 60.0;
 
 #[derive(Clone, Copy)]
-enum Anchor {
+pub enum Anchor {
     Start,
     Middle,
     End,
 }
 
-pub fn paint(area: Bounds<Pixels>, series: &Series, view: View, window: &mut Window, cx: &mut App) {
-    let (x_axis, y_axis) = (&series.x, &series.y);
+pub struct Ruler {
+    pub fraction: f64,
+    pub label: String,
+}
+
+pub struct Axis<'a> {
+    pub rulers: Vec<Ruler>,
+    pub title: &'a str,
+}
+
+pub fn x_target(area: Bounds<Pixels>) -> usize {
+    (f32::from(area.size.width) / X_SPACING).max(2.0) as usize
+}
+
+pub fn y_target(area: Bounds<Pixels>) -> usize {
+    (f32::from(area.size.height) / Y_SPACING).max(2.0) as usize
+}
+
+pub fn rulers(scale: Scale, target: usize, axis: &Values) -> Vec<Ruler> {
+    let ticks = ticks(scale.low(), scale.high(), target);
+
+    ticks
+        .values
+        .iter()
+        .map(|&value| Ruler {
+            fraction: scale.fraction(value),
+            label: match axis.period {
+                Some(period) => ticks.label(value.rem_euclid(period)),
+                None => ticks.label(value),
+            },
+        })
+        .collect()
+}
+
+pub fn paint(area: Bounds<Pixels>, x: &Axis, y: &Axis, window: &mut Window, cx: &mut App) {
     let line = theme::neutral(8);
     let muted = theme::neutral(11);
     let ink = theme::neutral(12);
@@ -30,20 +65,15 @@ pub fn paint(area: Bounds<Pixels>, series: &Series, view: View, window: &mut Win
     let bottom = area.bottom();
     let left = area.left();
 
-    let x_ticks = ticks(
-        view.x.low(),
-        view.x.high(),
-        (width / 90.0).max(2.0) as usize,
-    );
-    for &value in &x_ticks.values {
-        let x = left + px(view.x.fraction(value) as f32 * width);
+    for ruler in &x.rulers {
+        let x = left + px(ruler.fraction as f32 * width);
 
         window.paint_quad(fill(
             Bounds::new(point(x, bottom), size(px(1.0), TICK)),
             line,
         ));
         text(
-            &label(&x_ticks, x_axis, value),
+            &ruler.label,
             theme::TEXT_SMALL,
             muted,
             point(x, bottom + TICK + GAP),
@@ -53,20 +83,15 @@ pub fn paint(area: Bounds<Pixels>, series: &Series, view: View, window: &mut Win
         );
     }
 
-    let y_ticks = ticks(
-        view.y.low(),
-        view.y.high(),
-        (height / 60.0).max(2.0) as usize,
-    );
-    for &value in &y_ticks.values {
-        let y = area.top() + px(view.y.fraction(value) as f32 * height);
+    for ruler in &y.rulers {
+        let y = area.top() + px(ruler.fraction as f32 * height);
 
         window.paint_quad(fill(
             Bounds::new(point(left - TICK, y), size(TICK, px(1.0))),
             line,
         ));
         text(
-            &label(&y_ticks, y_axis, value),
+            &ruler.label,
             theme::TEXT_SMALL,
             muted,
             point(left - TICK - GAP, y - theme::TEXT_SMALL * 0.65),
@@ -77,7 +102,7 @@ pub fn paint(area: Bounds<Pixels>, series: &Series, view: View, window: &mut Win
     }
 
     text(
-        &x_axis.label,
+        x.title,
         theme::TEXT_BODY,
         ink,
         point(left + area.size.width / 2.0, bottom + px(24.0)),
@@ -86,7 +111,7 @@ pub fn paint(area: Bounds<Pixels>, series: &Series, view: View, window: &mut Win
         cx,
     );
     text(
-        &y_axis.label,
+        y.title,
         theme::TEXT_BODY,
         ink,
         point(left, area.top() - px(24.0)),
@@ -96,14 +121,7 @@ pub fn paint(area: Bounds<Pixels>, series: &Series, view: View, window: &mut Win
     );
 }
 
-fn label(ticks: &Ticks, axis: &Values, value: f64) -> String {
-    match axis.period {
-        Some(period) => ticks.label(value.rem_euclid(period)),
-        None => ticks.label(value),
-    }
-}
-
-fn text(
+pub fn text(
     content: &str,
     font_size: Pixels,
     colour: impl Into<Hsla>,
@@ -111,24 +129,8 @@ fn text(
     anchor: Anchor,
     window: &mut Window,
     cx: &mut App,
-) {
-    let mut style = font(theme::FONT);
-    style.features = theme::tabular();
-
-    let run = TextRun {
-        len: content.len(),
-        font: style,
-        color: colour.into(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    let line = window.text_system().shape_line(
-        SharedString::from(content.to_string()),
-        font_size,
-        &[run],
-        None,
-    );
+) -> Pixels {
+    let line = shape(content, font_size, colour.into(), window);
 
     let shift = match anchor {
         Anchor::Start => px(0.0),
@@ -146,4 +148,31 @@ fn text(
         cx,
     )
     .ok();
+
+    line.width
+}
+
+pub fn width(content: &str, font_size: Pixels, window: &Window) -> Pixels {
+    shape(content, font_size, Hsla::default(), window).width
+}
+
+fn shape(content: &str, font_size: Pixels, colour: Hsla, window: &Window) -> ShapedLine {
+    let mut style = font(theme::FONT);
+    style.features = theme::tabular();
+
+    let run = TextRun {
+        len: content.len(),
+        font: style,
+        color: colour,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+
+    window.text_system().shape_line(
+        SharedString::from(content.to_string()),
+        font_size,
+        &[run],
+        None,
+    )
 }

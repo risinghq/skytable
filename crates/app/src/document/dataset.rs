@@ -4,7 +4,7 @@ use skytable_core::fits::{self, ReadError};
 use skytable_core::plot::{Axes, Axis, defaults};
 use skytable_core::table::{Stats, Table};
 
-use super::series::Series;
+use super::series::{Series, Values};
 use crate::table::widths;
 
 pub struct Dataset {
@@ -18,6 +18,7 @@ pub struct Dataset {
 pub struct Loaded {
     pub dataset: Dataset,
     pub plots: [Option<(Axes, Series)>; 2],
+    pub histogram: Option<Values>,
 }
 
 pub fn load(path: &Path) -> Result<Loaded, ReadError> {
@@ -31,6 +32,7 @@ pub fn load(path: &Path) -> Result<Loaded, ReadError> {
         Some(pair) => pair.map(|axes| Some((axes, Series::new(&table, axes)))),
         None => [None, None],
     };
+    let histogram = axes.map(|[first, _]| Values::new(&table, first.y.column));
 
     let name = path.file_name().map_or_else(
         || path.display().to_string(),
@@ -46,6 +48,7 @@ pub fn load(path: &Path) -> Result<Loaded, ReadError> {
             widths,
         },
         plots,
+        histogram,
     })
 }
 

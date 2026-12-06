@@ -19,7 +19,7 @@ use gpui::{
 };
 use rfd::AsyncFileDialog;
 
-use crate::document::{self, Document, Retired};
+use crate::document::{self, Document, Pane, Retired};
 use crate::plot::{self, Panning};
 use crate::table::{self, Grid};
 use crate::widgets::{Submit, TextInput, icon_button, primary_button, tooltip};
@@ -38,6 +38,8 @@ const SHORTEST_TABLE: f32 = 200.0;
 const NARROWEST_GRID: f32 = 320.0;
 const BANNER: f32 = 40.0;
 const BANNERS: f32 = 2.0;
+
+const PANES: [Pane; 3] = [Pane::Plot(0), Pane::Plot(1), Pane::Histogram];
 
 pub fn smallest_window() -> Size<Pixels> {
     let width = SIDEBAR_WIDTHS.0 + NARROWEST_GRID + COLUMNS_WIDTHS.0 + SETTINGS_WIDTH;
@@ -89,10 +91,10 @@ pub struct Workspace {
     sizes: Sizes,
     settings: bool,
     menu: Option<settings::Menu>,
-    fields: [FocusHandle; 4],
+    fields: [FocusHandle; settings::FIELDS],
     name: Entity<TextInput>,
     retired: Retired,
-    panning: [Panning; 2],
+    panning: [Panning; PANES.len()],
     grid: Grid,
     _subscriptions: Vec<Subscription>,
 }
@@ -298,13 +300,12 @@ impl Workspace {
             .min_h(px(SHORTEST_PLOTS))
             .gap(GAP)
             .h(px(self.sizes.plots))
-            .children((0..2).map(|index| {
-                div().flex_1().min_w_0().h_full().child(plot::pane(
-                    doc,
-                    index,
-                    &self.panning[index],
-                    cx,
-                ))
+            .children(PANES.iter().zip(&self.panning).map(|(&pane, panning)| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .child(plot::pane(doc, pane, panning, cx))
             }));
 
         let lower = div()
