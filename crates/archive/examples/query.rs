@@ -34,7 +34,7 @@ fn main() -> ExitCode {
     );
 
     match fits::read_path(&path) {
-        Ok(table) => {
+        Ok(fits::Document { table, .. }) => {
             let names: Vec<&str> = table.columns().iter().map(|c| c.name.as_str()).collect();
             println!("skytable reads {} rows: {}", table.rows(), names.join(", "));
             ExitCode::SUCCESS
