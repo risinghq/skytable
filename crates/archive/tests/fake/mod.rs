@@ -78,12 +78,12 @@ impl Archive {
             .create();
     }
 
-    pub fn breaks_result(&mut self) {
+    pub fn breaks(&mut self, path: &str, content_type: &str, start: &'static [u8]) {
         self.server
-            .mock("GET", job("/results/result").as_str())
-            .with_header("content-type", "application/fits")
-            .with_chunked_body(|body| {
-                body.write_all(&RESULT[..2880])?;
+            .mock("GET", job(path).as_str())
+            .with_header("content-type", content_type)
+            .with_chunked_body(move |body| {
+                body.write_all(start)?;
                 Err(io::Error::from(io::ErrorKind::ConnectionReset))
             })
             .create();

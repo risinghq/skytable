@@ -18,6 +18,7 @@ enum Expect {
     Aborted,
     Stalled(Phase),
     Network,
+    Protocol(&'static str),
     Cancelled,
 }
 
@@ -30,6 +31,7 @@ impl Expect {
             (Expect::Aborted, Err(Error::Aborted)) => true,
             (Expect::Stalled(want), Err(Error::Stalled { phase })) => want == phase,
             (Expect::Network, Err(Error::Network(_))) => true,
+            (Expect::Protocol(part), Err(Error::Protocol(message))) => message.contains(part),
             (Expect::Cancelled, Err(Error::Cancelled)) => true,
             _ => false,
         }
@@ -62,7 +64,9 @@ fn assert_outcome(name: &str, outcome: &Result<Fetched, Error>, expect: &Expect,
         Ok(fetched) => {
             assert_eq!(files(directory), ["result.fits"], "{name}: files");
 
-            let table = fits::read_path(&directory.join("result.fits")).expect("a readable table");
+            let table = fits::read_path(&directory.join("result.fits"))
+                .expect("a readable table")
+                .table;
             assert_eq!(
                 table.rows() as u64,
                 fetched.rows,
@@ -199,9 +203,65 @@ fn run_saves_the_result_or_reports_why_not() {
             archive: |archive, limit| {
                 archive.accepts(ADQL, limit);
                 archive.phases(&["COMPLETED"]);
-                archive.breaks_result();
+                archive.breaks("/results/result", "application/fits", &fake::RESULT[..2880]);
             },
             expect: Expect::Network,
+            deleted: true,
+        },
+        Case {
+            name: "is overloaded while reporting a failed job",
+            limit: 10,
+            archive: |archive, limit| {
+                archive.accepts(ADQL, limit);
+                archive.phases(&["ERROR"]);
+                archive.serves("", 503, "text/html", fake::OVERLOADED.as_bytes());
+                archive.serves("/error", 503, "text/html", fake::OVERLOADED.as_bytes());
+            },
+            expect: Expect::Status(503),
+            deleted: true,
+        },
+        Case {
+            name: "breaks off the reports of a failed job",
+            limit: 10,
+            archive: |archive, limit| {
+                archive.accepts(ADQL, limit);
+                archive.phases(&["ERROR"]);
+                archive.breaks("", "text/xml", &fake::JOB_ERROR.as_bytes()[..1024]);
+                archive.breaks("/error", "application/xml", &fake::ERROR.as_bytes()[..128]);
+            },
+            expect: Expect::Network,
+            deleted: true,
+        },
+        Case {
+            name: "sends a result without its last 2880-byte block",
+            limit: 10,
+            archive: |archive, limit| {
+                archive.accepts(ADQL, limit);
+                archive.phases(&["COMPLETED"]);
+                archive.serves(
+                    "/results/result",
+                    200,
+                    "application/fits",
+                    &fake::RESULT[..fake::RESULT.len() - 2880],
+                );
+            },
+            expect: Expect::Protocol("cut off"),
+            deleted: true,
+        },
+        Case {
+            name: "sends a result without the padding of its last block",
+            limit: 10,
+            archive: |archive, limit| {
+                archive.accepts(ADQL, limit);
+                archive.phases(&["COMPLETED"]);
+                archive.serves(
+                    "/results/result",
+                    200,
+                    "application/fits",
+                    &fake::RESULT[..fake::RESULT.len() - 2880 + 40 * fake::RESULT_ROWS as usize],
+                );
+            },
+            expect: Expect::Protocol("cut off"),
             deleted: true,
         },
     ];

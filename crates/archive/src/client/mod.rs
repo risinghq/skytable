@@ -119,25 +119,31 @@ impl Client {
     }
 
     fn failure(&self, job: &Job) -> Error {
-        let message = self.error_summary(job).or_else(|| self.error_document(job));
+        let summary_failure = match self.error_message(job, &[], uws::error_summary) {
+            Ok(Some(message)) => return Error::Query { message },
+            Ok(None) => None,
+            Err(error) => Some(error),
+        };
 
-        match message {
-            Some(message) => Error::Query { message },
-            None => Error::Protocol("the job failed without an error message".to_owned()),
+        match self.error_message(job, &["error"], tap::error_message) {
+            Ok(Some(message)) => Error::Query { message },
+            Ok(None) => summary_failure.unwrap_or_else(|| {
+                Error::Protocol("the job failed without an error message".to_owned())
+            }),
+            Err(error) => summary_failure.unwrap_or(error),
         }
     }
 
-    fn error_summary(&self, job: &Job) -> Option<String> {
-        let document = http::get_text(&self.agent, &job.resource(&[])).ok()?;
-
-        uws::error_summary(&document)
-    }
-
-    fn error_document(&self, job: &Job) -> Option<String> {
-        match http::get_text(&self.agent, &job.resource(&["error"])) {
-            Ok(document) => tap::error_message(&document),
-            Err(Error::Query { message }) => Some(message),
-            Err(_) => None,
+    fn error_message(
+        &self,
+        job: &Job,
+        resource: &[&str],
+        parse: fn(&str) -> Option<String>,
+    ) -> Result<Option<String>, Error> {
+        match http::get_text(&self.agent, &job.resource(resource)) {
+            Ok(document) => Ok(parse(&document)),
+            Err(Error::Query { message }) => Ok(Some(message)),
+            Err(error) => Err(error),
         }
     }
 }
