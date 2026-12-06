@@ -516,6 +516,94 @@ fn the_keyboard_chooses_an_axis_column(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_calculated_column_feeds_a_filter_that_narrows_the_rows(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let toggle = bounds(&mut opened, "expressions");
+    click(&mut opened, toggle.center(), Modifiers::none());
+
+    let name = bounds(&mut opened, "column-name");
+    click(&mut opened, name.center(), Modifiers::none());
+    opened.cx.simulate_input("parallax_over_error");
+
+    let expression = bounds(&mut opened, "column-expression");
+    click(&mut opened, expression.center(), Modifiers::none());
+    opened.cx.simulate_input("parallax / parallax_er");
+    opened.cx.simulate_keystrokes("tab enter");
+    settle(&mut opened.cx);
+
+    let doc = document(&mut opened);
+    let (parallax, ratio, want) = doc.read_with(&opened.cx, |document, _| {
+        let table = &document.data.table;
+        let values = |name: &str| table.column(name).expect(name).values().into_owned();
+
+        let parallax = values("parallax");
+        let error = values("parallax_error");
+        let want: Vec<f64> = parallax.iter().zip(&error).map(|(p, e)| p / e).collect();
+
+        (parallax, values("parallax_over_error"), want)
+    });
+    assert!(
+        ratio
+            .iter()
+            .zip(&want)
+            .all(|(got, want)| got == want || got.is_nan() && want.is_nan()),
+        "the completed expression divides each parallax by its error"
+    );
+
+    let filter = bounds(&mut opened, "filter-input");
+    click(&mut opened, filter.center(), Modifiers::none());
+    opened
+        .cx
+        .simulate_input("parallax > 0 && parallax_over_error > 10");
+    opened.cx.simulate_keystrokes("enter");
+    settle(&mut opened.cx);
+
+    let passing: Vec<usize> = (0..ROWS)
+        .filter(|&row| parallax[row] > 0.0 && ratio[row] > 10.0)
+        .collect();
+    let shown = |opened: &mut Opened| {
+        let doc = document(opened);
+        doc.read_with(&opened.cx, |document, _| {
+            (0..document.rows.len())
+                .filter_map(|index| document.rows.get(index))
+                .collect::<Vec<_>>()
+        })
+    };
+    assert!(
+        !passing.is_empty() && passing.len() < ROWS,
+        "the sample has rows on both sides of the filter"
+    );
+    assert_eq!(
+        shown(&mut opened),
+        passing,
+        "the table lists the rows that pass"
+    );
+
+    opened.cx.simulate_keystrokes("end");
+    opened.cx.simulate_input(" &&");
+    opened.cx.simulate_keystrokes("enter");
+    settle(&mut opened.cx);
+
+    let error = opened.workspace.read_with(&opened.cx, |workspace, _| {
+        workspace.expressions.filter_error.clone()
+    });
+    assert_eq!(
+        error.as_deref(),
+        Some("Error: falta un número, una columna o una función al final."),
+        "an unfinished condition says where it stops"
+    );
+    assert_eq!(shown(&mut opened), passing, "the last valid filter stays");
+
+    let active = bounds(&mut opened, "filter-active");
+    click(&mut opened, active.center(), Modifiers::none());
+    assert_eq!(
+        shown(&mut opened).len(),
+        ROWS,
+        "turning the filter off lists every row"
+    );
+}
+
+#[gpui::test]
 fn the_smallest_window_holds_every_pane(cx: &mut TestAppContext) {
     let overflow = sample::fits_plus(&sample::gaia(ROWS, 1), &[("QUERY_STATUS", "OVERFLOW")]);
     let mut opened = open_files(cx, vec![sample_file(overflow)]);
