@@ -34,6 +34,19 @@ pub(crate) struct Lexeme {
     pub span: Range<usize>,
 }
 
+pub fn reference(name: &str) -> String {
+    let mut chars = name.chars();
+    let starts = chars.next().is_some_and(|c| c == '_' || c.is_alphabetic());
+    let plain = starts && chars.all(|c| c == '_' || c.is_alphanumeric());
+    let keyword = matches!(name.to_ascii_lowercase().as_str(), "and" | "or" | "not");
+
+    if plain && !keyword {
+        return name.to_owned();
+    }
+
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
 pub(crate) fn tokenize(text: &str) -> Result<Vec<Lexeme>, Error> {
     let mut lexer = Lexer { text, pos: 0 };
     let mut lexemes = Vec::new();

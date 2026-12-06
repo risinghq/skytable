@@ -2,6 +2,7 @@ mod ast;
 mod lexer;
 
 pub(crate) use ast::{Node, NodeKind};
+pub use lexer::reference;
 
 use std::ops::Range;
 
