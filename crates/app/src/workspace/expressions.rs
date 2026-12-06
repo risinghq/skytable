@@ -8,7 +8,7 @@ use gpui::{
 };
 use skytable_expr::Type;
 
-use super::panel::{error, hint, label, panel};
+use super::panel::{error, field, hint, label, panel, section_heading};
 use super::{Side, Workspace};
 use crate::document::{Calculated, Dataset, Document, Problem};
 use crate::widgets::{ExpressionField, Submit, TextInput, button, checkbox, disabled, icon_button};
@@ -530,17 +530,4 @@ fn item(index: usize, definition: &Calculated, cx: &Context<Workspace>) -> AnyEl
             .on_click(cx.listener(move |this, _, _, cx| this.delete_column(index, cx))),
         )
         .into_any_element()
-}
-
-fn section_heading(id: &'static str, title: &'static str) -> impl IntoElement {
-    div()
-        .id(id)
-        .role(Role::Heading)
-        .aria_level(2)
-        .font_weight(FontWeight::SEMIBOLD)
-        .child(title)
-}
-
-fn field() -> gpui::Div {
-    div().flex().flex_col().gap(px(4.0))
 }

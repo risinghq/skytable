@@ -19,6 +19,24 @@ pub fn render(
     let open = button("open", text::OPEN)
         .on_click(cx.listener(|this, _, window, cx| this.open(window, cx)));
 
+    let side = |id: &'static str, label: &'static str, selector: &'static str, side: Side| {
+        let open = workspace.side == Some(side);
+
+        button(id, label)
+            .debug_selector(move || selector.into())
+            .aria_expanded(open)
+            .when(open, |button| {
+                button
+                    .bg(theme::accent_soft())
+                    .border_color(theme::accent())
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.toggle_side(side, window, cx);
+            }))
+    };
+
+    let archive = side("archive", text::ARCHIVE, "archive", Side::Archive);
+
     let mut bar = div()
         .id("toolbar")
         .debug_selector(|| "toolbar".into())
@@ -33,7 +51,8 @@ pub fn render(
         .bg(theme::neutral(1))
         .border_b_1()
         .border_color(theme::neutral(4))
-        .child(open);
+        .child(open)
+        .child(archive);
 
     let Some(doc) = doc else {
         return bar;
@@ -78,34 +97,13 @@ pub fn render(
         disabled(clear, text::NO_ROWS_SELECTED)
     };
 
-    let side = |id: &'static str, label: &'static str, selector: &'static str, side: Side| {
-        let open = workspace.side == Some(side);
-
-        button(id, label)
-            .debug_selector(move || selector.into())
-            .aria_expanded(open)
-            .when(open, |button| {
-                button
-                    .bg(theme::accent_soft())
-                    .border_color(theme::accent())
-            })
-            .on_click(cx.listener(move |this, _, window, cx| {
-                this.toggle_side(side, window, cx);
-            }))
-    };
-
     let expressions = side(
         "expressions",
         text::EXPRESSIONS,
         "expressions",
         Side::Expressions,
     );
-    let settings = side(
-        "settings",
-        text::PLOT_SETTINGS,
-        "plot-settings",
-        Side::Settings,
-    );
+    let settings = side("settings", text::PLOTS, "plot-settings", Side::Settings);
     let export = side("export", text::EXPORT, "export", Side::Export);
 
     let hint = div()

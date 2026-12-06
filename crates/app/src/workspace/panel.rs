@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
-    SharedString, StatefulInteractiveElement, Styled, div, px,
+    AnyElement, FontWeight, InteractiveElement, IntoElement, ParentElement, Role, SharedString,
+    StatefulInteractiveElement, Styled, div, px,
 };
 
 use super::SETTINGS_WIDTH;
@@ -60,6 +60,19 @@ pub fn panel(
         )
 }
 
+pub fn section_heading(id: &'static str, title: &'static str) -> impl IntoElement {
+    div()
+        .id(id)
+        .role(Role::Heading)
+        .aria_level(2)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(title)
+}
+
+pub fn field() -> gpui::Div {
+    div().flex().flex_col().gap(px(4.0))
+}
+
 pub fn label(content: &'static str) -> impl IntoElement {
     div()
         .text_size(theme::TEXT_SMALL)
@@ -75,10 +88,11 @@ pub fn hint(content: &'static str) -> impl IntoElement {
         .child(content)
 }
 
-pub fn error(id: impl Into<ElementId>, message: Option<&String>) -> Option<impl IntoElement> {
+pub fn error(id: &'static str, message: Option<&String>) -> Option<impl IntoElement> {
     message.map(|message| {
         div()
             .id(id)
+            .debug_selector(move || id.into())
             .role(Role::Alert)
             .text_color(theme::danger_ink())
             .child(message.clone())

@@ -9,6 +9,7 @@ license = "LGPL-2.1-or-later"
 publish = false
 
 [workspace.dependencies]
+skytable-archive = { path = "crates/archive" }
 skytable-core = { path = "crates/core" }
 skytable-expr = { path = "crates/expr" }
 

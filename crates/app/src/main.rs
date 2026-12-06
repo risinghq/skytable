@@ -15,6 +15,7 @@ use std::path::PathBuf;
 use gpui::{
     App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
+use skytable_archive::Client;
 use skytable_core::figure;
 
 use workspace::{Escape, FocusNext, FocusPrevious, Open, Quit, Workspace};
@@ -54,7 +55,7 @@ fn main() {
         };
 
         cx.open_window(options, |window, cx| {
-            cx.new(|cx| Workspace::new(paths, window, cx))
+            cx.new(|cx| Workspace::new(paths, Client::gaia(), window, cx))
         })
         .expect("the main window opens");
         cx.activate(true);

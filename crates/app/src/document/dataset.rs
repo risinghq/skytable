@@ -39,7 +39,7 @@ pub struct Loaded {
     pub histogram: Option<Values>,
 }
 
-pub fn load(path: &Path) -> Result<Loaded, ReadError> {
+pub fn load(path: &Path, truncated: bool) -> Result<Loaded, ReadError> {
     let document = fits::read_path(path)?;
     let table = document.table;
 
@@ -52,7 +52,7 @@ pub fn load(path: &Path) -> Result<Loaded, ReadError> {
         stats: table.stats(None),
         widths: widths(&table),
         base: table.columns().len(),
-        truncated: document.truncated,
+        truncated: truncated || document.truncated,
         table,
     });
 

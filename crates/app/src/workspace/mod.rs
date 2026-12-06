@@ -1,3 +1,4 @@
+mod archive;
 mod export;
 mod expressions;
 mod panel;
@@ -21,11 +22,12 @@ use gpui::{
     anchored, deferred, div, point, px, size,
 };
 use rfd::AsyncFileDialog;
+use skytable_archive::Client;
 
 use crate::document::{self, Document, Pane, Retired};
 use crate::plot::{self, Panning};
 use crate::table::{self, Grid};
-use crate::widgets::{Submit, TextInput, icon_button, primary_button, tooltip};
+use crate::widgets::{Submit, TextInput, button, icon_button, primary_button, tooltip};
 use crate::{text, theme, timing};
 
 actions!(skytable, [Open, Escape, Quit, FocusNext, FocusPrevious]);
@@ -56,6 +58,7 @@ enum Side {
     Expressions,
     Settings,
     Export,
+    Archive,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +105,7 @@ pub struct Workspace {
     side: Option<Side>,
     expressions: expressions::Expressions,
     export: export::Choices,
+    archive: archive::Archive,
     menu: Option<settings::Menu>,
     fields: [FocusHandle; settings::FIELDS],
     name: Entity<TextInput>,
@@ -112,13 +116,20 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    pub fn new(paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        paths: Vec<PathBuf>,
+        client: Client,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
 
         let name = cx.new(|cx| TextInput::new(text::SELECTION_NAME, cx));
         let submitted = cx.subscribe(&name, |this: &mut Self, _, _: &Submit, cx| this.save(cx));
         let (expressions, mut subscriptions) = expressions::Expressions::new(window, cx);
+        let (archive, queried) = archive::Archive::new(client, window, cx);
+        subscriptions.extend(queried);
         subscriptions.push(submitted);
 
         let mut workspace = Self {
@@ -132,6 +143,7 @@ impl Workspace {
             side: None,
             expressions,
             export: export::Choices::default(),
+            archive,
             menu: None,
             fields: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             name,
@@ -190,7 +202,7 @@ impl Workspace {
 
         let job = cx.background_spawn(async move {
             let start = Instant::now();
-            let loaded = document::load(&path);
+            let loaded = document::load(&path, false);
 
             (loaded, start.elapsed())
         });
@@ -292,11 +304,25 @@ impl Workspace {
         self.side = (self.side != Some(side)).then_some(side);
         self.menu = None;
 
-        if self.side == Some(Side::Expressions) {
-            self.focus_filter(window, cx);
+        match self.side {
+            Some(Side::Expressions) => self.focus_filter(window, cx),
+            Some(Side::Archive) => self.focus_query(window, cx),
+            _ => {}
         }
 
         cx.notify();
+    }
+
+    fn side_panel(&self, doc: Option<&Entity<Document>>, cx: &Context<Self>) -> Option<AnyElement> {
+        let panel = match (self.side?, doc) {
+            (Side::Archive, _) => archive::render(self, cx).into_any_element(),
+            (Side::Expressions, Some(doc)) => expressions::render(self, doc, cx).into_any_element(),
+            (Side::Settings, Some(doc)) => settings::render(self, doc, cx).into_any_element(),
+            (Side::Export, Some(doc)) => export::render(self, doc, cx).into_any_element(),
+            (_, None) => return None,
+        };
+
+        Some(panel)
     }
 
     fn resize(&mut self, event: &DragMoveEvent<Divider>, cx: &mut Context<Self>) {
@@ -397,8 +423,20 @@ impl Workspace {
             .child(div().text_color(theme::neutral(11)).child(message))
             .when(self.loading.is_empty(), |main| {
                 main.child(
-                    primary_button("open-empty", text::OPEN)
-                        .on_click(cx.listener(|this, _, window, cx| this.open(window, cx))),
+                    div()
+                        .flex()
+                        .gap(px(12.0))
+                        .child(
+                            primary_button("open-empty", text::OPEN)
+                                .on_click(cx.listener(|this, _, window, cx| this.open(window, cx))),
+                        )
+                        .child(
+                            button("archive-empty", text::QUERY_ARCHIVE)
+                                .debug_selector(|| "archive-empty".into())
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_side(Side::Archive, window, cx);
+                                })),
+                        ),
                 )
             })
             .into_any_element()
@@ -464,13 +502,7 @@ impl Render for Workspace {
             .child(sidebar::render(self, doc.as_ref(), cx))
             .child(divider(Divider::Sidebar))
             .child(main)
-            .when_some(doc.as_ref().zip(self.side), |body, (doc, side)| {
-                let panel = match side {
-                    Side::Expressions => expressions::render(self, doc, cx).into_any_element(),
-                    Side::Settings => settings::render(self, doc, cx).into_any_element(),
-                    Side::Export => export::render(self, doc, cx).into_any_element(),
-                };
-
+            .when_some(self.side_panel(doc.as_ref(), cx), |body, panel| {
                 body.child(div().w(GAP).flex_none()).child(panel)
             });
 

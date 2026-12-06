@@ -1,3 +1,4 @@
+mod archive;
 mod export;
 mod expression;
 
@@ -7,6 +8,7 @@ use skytable_core::fits::ReadError;
 use skytable_core::plot::{Axes, Diagram, diagram};
 use skytable_core::table::Table;
 
+pub use archive::*;
 pub use export::*;
 pub use expression::*;
 
@@ -141,7 +143,8 @@ pub const OPEN: &str = "Abrir archivo…";
 pub const OPEN_TITLE: &str = "Abrir una tabla FITS";
 pub const FITS_FILTER: &str = "Tablas FITS";
 pub const ALL_FILTER: &str = "Todos los archivos";
-pub const START: &str = "Abra un archivo FITS con una tabla binaria para empezar.";
+pub const START: &str =
+    "Abra un archivo FITS con una tabla binaria o consulte el archivo de Gaia para empezar.";
 pub const HINT: &str = "Dibuje un lazo en un gráfico, arrastre un intervalo en el histograma o pulse filas de la tabla para seleccionar";
 
 pub const DISMISS: &str = "Cerrar aviso";
@@ -158,11 +161,12 @@ pub const SAVE_SELECTION: &str = "Guardar selección";
 pub const SAVE_DISABLED: &str = "Seleccione filas antes de guardar";
 pub const CLEAR_SELECTION: &str = "Limpiar selección";
 pub const ONLY_SELECTED: &str = "Solo la selección";
+pub const PLOTS: &str = "Gráficos";
 pub const PLOT_SETTINGS: &str = "Ajustes de gráficos";
 pub const CLOSE_SETTINGS: &str = "Cerrar ajustes";
 
 pub const TRUNCATED_TITLE: &str = "Resultado truncado.";
-pub const TRUNCATED: &str = "El archivo marca QUERY_STATUS = OVERFLOW: la consulta llegó a su límite de filas. La forma del cielo no es representativa de la región consultada.";
+pub const TRUNCATED: &str = "La consulta llegó a su límite de filas, así que faltan filas. La forma del cielo no es representativa de la región consultada.";
 
 pub const ZOOM_IN: &str = "Acercar";
 pub const ZOOM_OUT: &str = "Alejar";
