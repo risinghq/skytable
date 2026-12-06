@@ -1,9 +1,7 @@
-mod fake;
-
 use std::net::TcpListener;
 use std::path::Path;
 
-use fake::Archive;
+use skytable_archive::fake::{self, Archive};
 use skytable_archive::{Cancel, Client, Error, Fetched, Phase, Query};
 use skytable_core::fits;
 
@@ -267,7 +265,7 @@ fn run_saves_the_result_or_reports_why_not() {
     ];
 
     for case in cases {
-        let mut archive = Archive::new();
+        let mut archive = Archive::start();
         (case.archive)(&mut archive, case.limit);
         let delete = archive.deletes();
 
@@ -283,7 +281,7 @@ fn run_saves_the_result_or_reports_why_not() {
 
 #[test]
 fn cancel_stops_the_query_and_deletes_the_job() {
-    let mut cancelling_phase = Archive::new();
+    let mut cancelling_phase = Archive::start();
     cancelling_phase.accepts(ADQL, 10);
     let cancel_in_phase = Cancel::new();
     let cancel = cancel_in_phase.clone();
@@ -296,7 +294,7 @@ fn cancel_stops_the_query_and_deletes_the_job() {
         })
         .create();
 
-    let mut cancelling_download = Archive::new();
+    let mut cancelling_download = Archive::start();
     cancelling_download.accepts(ADQL, 10);
     cancelling_download.phases(&["COMPLETED"]);
     let cancel_in_download = Cancel::new();
@@ -350,7 +348,7 @@ fn a_closed_connection_is_a_network_failure() {
 
 #[test]
 fn abort_asks_the_archive_to_stop_the_job() {
-    let mut archive = Archive::new();
+    let mut archive = Archive::start();
     archive.accepts(ADQL, 10);
     let abort = archive
         .server

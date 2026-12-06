@@ -1,23 +1,24 @@
 use std::io;
 
 use mockito::{Matcher, Mock, Server, ServerGuard};
-use skytable_archive::{Client, USER_AGENT};
+
+use crate::{Client, USER_AGENT};
 
 pub const JOB_ID: &str = "21c2b8ff-f0f1-11f1-8bc2-bc97e148b76b-O";
 
-pub const RESULT: &[u8] = include_bytes!("../fixtures/result.fits");
+pub const RESULT: &[u8] = include_bytes!("fixtures/result.fits");
 pub const RESULT_ROWS: u64 = 5;
-pub const JOB_ERROR: &str = include_str!("../fixtures/job-error.xml");
-pub const ERROR: &str = include_str!("../fixtures/error.xml");
-pub const REJECTED: &str = include_str!("../fixtures/rejected.xml");
-pub const OVERLOADED: &str = include_str!("../fixtures/overloaded.html");
+pub const JOB_ERROR: &str = include_str!("fixtures/job-error.xml");
+pub const ERROR: &str = include_str!("fixtures/error.xml");
+pub const REJECTED: &str = include_str!("fixtures/rejected.xml");
+pub const OVERLOADED: &str = include_str!("fixtures/overloaded.html");
 
 pub struct Archive {
     pub server: ServerGuard,
 }
 
 impl Archive {
-    pub fn new() -> Archive {
+    pub fn start() -> Archive {
         Archive {
             server: Server::new(),
         }

@@ -1,19 +1,17 @@
+mod backoff;
 mod http;
 
 use std::path::Path;
-use std::time::Duration;
 
 use ureq::Agent;
 use url::Url;
 
+pub use backoff::Backoff;
 pub use http::USER_AGENT;
 
 use crate::{Cancel, Error, Fetched, Job, Phase, Query, result, tap, uws};
 
 pub const GAIA: &str = "https://gea.esac.esa.int/tap-server/tap";
-
-const FIRST_PAUSE: Duration = Duration::from_millis(250);
-const LONGEST_PAUSE: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Debug)]
 pub struct Client {
@@ -73,25 +71,31 @@ impl Client {
         http::get_text(&self.agent, &job.resource(&["phase"]))?.parse()
     }
 
+    pub fn poll(&self, job: &Job) -> Result<Phase, Error> {
+        match self.phase(job)? {
+            phase @ (Phase::Queued | Phase::Executing | Phase::Suspended | Phase::Completed) => {
+                Ok(phase)
+            }
+            Phase::Error => Err(self.failure(job)),
+            Phase::Aborted => Err(Error::Aborted),
+            Phase::Archived => Err(Error::Archived),
+            phase @ (Phase::Pending | Phase::Held | Phase::Unknown) => {
+                Err(Error::Stalled { phase })
+            }
+        }
+    }
+
     pub fn wait(&self, job: &Job, cancel: &Cancel) -> Result<(), Error> {
-        let mut pause = FIRST_PAUSE;
+        let mut backoff = Backoff::default();
 
         loop {
             cancel.check()?;
 
-            match self.phase(job)? {
-                Phase::Queued | Phase::Executing | Phase::Suspended => {}
-                Phase::Completed => return Ok(()),
-                Phase::Error => return Err(self.failure(job)),
-                Phase::Aborted => return Err(Error::Aborted),
-                Phase::Archived => return Err(Error::Archived),
-                phase @ (Phase::Pending | Phase::Held | Phase::Unknown) => {
-                    return Err(Error::Stalled { phase });
-                }
+            if self.poll(job)? == Phase::Completed {
+                return Ok(());
             }
 
-            cancel.sleep(pause)?;
-            pause = (pause * 2).min(LONGEST_PAUSE);
+            cancel.sleep(backoff.pause())?;
         }
     }
 
