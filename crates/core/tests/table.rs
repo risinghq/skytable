@@ -1,6 +1,6 @@
 use skytable_core::select::Selection;
 use skytable_core::table::{
-    Column, Data, Direction, Precision, Table, TableError, rounded, sort, visible,
+    Column, Data, Direction, Precision, Table, TableError, Width, rounded, sort, visible,
 };
 
 fn real(name: &str, values: &[f64], precision: Precision) -> Column {
@@ -21,6 +21,7 @@ fn integer(name: &str, values: &[i64], null: Option<i64>) -> Column {
         data: Data::Integer {
             values: values.to_vec(),
             null,
+            width: Width::I64,
         },
     }
 }

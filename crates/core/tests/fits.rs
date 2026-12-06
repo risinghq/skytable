@@ -1,6 +1,6 @@
-use skytable_core::fits::{self, ReadError};
+use skytable_core::fits::{self, ReadError, TextProblem, WriteError};
 use skytable_core::sample::{self, SampleColumn, Values};
-use skytable_core::table::{Data, Precision};
+use skytable_core::table::{Column, Data, Precision, Table, Width};
 
 fn expected(values: &Values) -> Vec<f64> {
     match values {
@@ -115,6 +115,7 @@ fn reads_integer_and_skips_text_columns() {
         Data::Integer {
             values: ids,
             null: Some(-1),
+            width: Width::I64,
         }
     );
     assert_eq!((stats.count, stats.missing), (2, 1));
@@ -250,6 +251,7 @@ fn reads_offset_integers_exactly() {
             Data::Integer {
                 values: vec![0, 65_535],
                 null: None,
+                width: Width::U16,
             },
         ),
         (
@@ -261,6 +263,7 @@ fn reads_offset_integers_exactly() {
             Data::Integer {
                 values: vec![-128, 127],
                 null: None,
+                width: Width::I8,
             },
         ),
     ];
@@ -400,5 +403,199 @@ fn announces_truncated_query_results() {
         let document = fits::read_bytes(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
 
         assert_eq!(document.truncated, want, "{name}");
+    }
+}
+
+fn column(name: &str, unit: Option<&str>, data: Data) -> Column {
+    Column {
+        name: name.into(),
+        unit: unit.map(Into::into),
+        data,
+    }
+}
+
+fn integers(values: &[i64], null: Option<i64>, width: Width) -> Data {
+    Data::Integer {
+        values: values.to_vec(),
+        null,
+        width,
+    }
+}
+
+fn reals(values: &[f64], precision: Precision) -> Data {
+    Data::Real {
+        values: values.to_vec(),
+        precision,
+    }
+}
+
+fn every_type() -> Table {
+    let columns = vec![
+        column(
+            "u8",
+            Some("adu"),
+            integers(&[0, 255, 7], Some(255), Width::U8),
+        ),
+        column("i8", None, integers(&[-128, 127, 0], Some(-128), Width::I8)),
+        column(
+            "i16",
+            None,
+            integers(&[-32_768, 32_767, 5], None, Width::I16),
+        ),
+        column(
+            "u16",
+            None,
+            integers(&[0, 65_535, 9], Some(65_535), Width::U16),
+        ),
+        column(
+            "i32",
+            None,
+            integers(&[i32::MIN.into(), i32::MAX.into(), 0], Some(0), Width::I32),
+        ),
+        column(
+            "u32",
+            None,
+            integers(&[0, u32::MAX.into(), 1], None, Width::U32),
+        ),
+        column(
+            "source_id",
+            None,
+            integers(&[i64::MIN, i64::MAX, -1], Some(-1), Width::I64),
+        ),
+        column(
+            "u64",
+            None,
+            Data::Unsigned {
+                values: vec![0, u64::MAX, 3],
+                null: Some(u64::MAX),
+            },
+        ),
+        column(
+            "phot_g_mean_mag",
+            Some("mag"),
+            reals(&[1.5, f64::NAN, -2.25], Precision::Single),
+        ),
+        column(
+            "ra o'clock",
+            Some("deg"),
+            reals(&[0.1, 1e300, f64::INFINITY], Precision::Double),
+        ),
+    ];
+
+    Table::new(3, columns).expect("columns of three rows")
+}
+
+fn picked(table: &Table, rows: &[usize]) -> Vec<String> {
+    let pick = |values: &[f64]| rows.iter().map(|&row| values[row]).collect::<Vec<_>>();
+
+    table
+        .columns()
+        .iter()
+        .map(|column| {
+            let data = match &column.data {
+                Data::Real { values, precision } => reals(&pick(values), *precision),
+                Data::Integer {
+                    values,
+                    null,
+                    width,
+                } => Data::Integer {
+                    values: rows.iter().map(|&row| values[row]).collect(),
+                    null: *null,
+                    width: *width,
+                },
+                Data::Unsigned { values, null } => Data::Unsigned {
+                    values: rows.iter().map(|&row| values[row]).collect(),
+                    null: *null,
+                },
+            };
+
+            format!(
+                "{:?}",
+                Column {
+                    data,
+                    ..(**column).clone()
+                }
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn writes_tables_that_read_back_the_same() {
+    let table = every_type();
+
+    let cases: [(&str, &[usize]); 3] = [
+        ("all rows", &[0, 1, 2]),
+        ("some rows in a chosen order", &[2, 0]),
+        ("no rows", &[]),
+    ];
+
+    for (name, rows) in cases {
+        let mut bytes = Vec::new();
+        fits::write(&table, rows, &mut bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+
+        let read = fits::read_bytes(&bytes)
+            .unwrap_or_else(|e| panic!("{name}: {e}"))
+            .table;
+
+        assert_eq!(bytes.len() % 2880, 0, "{name}: whole FITS blocks");
+        assert_eq!(read.rows(), rows.len(), "{name}: rows");
+        assert_eq!(
+            picked(&read, &(0..rows.len()).collect::<Vec<_>>()),
+            picked(&table, rows),
+            "{name}: columns"
+        );
+    }
+}
+
+#[test]
+fn refuses_tables_a_fits_header_cannot_hold() {
+    let table = |name: &str, unit: Option<&str>, data: Data| {
+        Table::new(2, vec![column(name, unit, data)]).expect("a column of two rows")
+    };
+    let small = || integers(&[1, 2], None, Width::I8);
+
+    type Expected = fn(&WriteError) -> bool;
+
+    let cases: [(&str, Table, Expected); 4] = [
+        ("a name outside ASCII", table("año", None, small()), |e| {
+            matches!(
+                e,
+                WriteError::Name {
+                    problem: TextProblem::NotAscii,
+                    ..
+                }
+            )
+        }),
+        (
+            "a unit longer than a card",
+            table("g", Some(&"m".repeat(69)), small()),
+            |e| {
+                matches!(
+                    e,
+                    WriteError::Unit {
+                        problem: TextProblem::TooLong,
+                        ..
+                    }
+                )
+            },
+        ),
+        (
+            "a value its width cannot store",
+            table("g", None, integers(&[1, 200], None, Width::I8)),
+            |e| matches!(e, WriteError::Range { value: 200, .. }),
+        ),
+        (
+            "a null its width cannot store",
+            table("g", None, integers(&[1, 2], Some(-1), Width::U16)),
+            |e| matches!(e, WriteError::Range { value: -1, .. }),
+        ),
+    ];
+
+    for (name, table, expected) in cases {
+        let mut bytes = Vec::new();
+        let result = fits::write(&table, &[0, 1], &mut bytes);
+
+        assert!(result.as_ref().is_err_and(expected), "{name}: {result:?}");
     }
 }
