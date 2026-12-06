@@ -2,13 +2,14 @@ use std::time::{Duration, Instant};
 
 use palette::Oklch;
 use skytable_core::fits;
-use skytable_core::plot::{Density, Ramp, Scale, View, shade};
+use skytable_core::plot::{Density, Histogram, Ramp, Scale, View, shade};
 use skytable_core::sample;
-use skytable_core::select::Lasso;
+use skytable_core::select::{Interval, Lasso, Selection};
 use skytable_core::table::{Direction, Table, sort, visible};
 
 const WIDTH: usize = 760;
 const HEIGHT: usize = 720;
+const BINS: usize = 50;
 const REPEATS: usize = 15;
 
 fn main() {
@@ -16,9 +17,9 @@ fn main() {
     std::fs::create_dir_all(&dir).expect("a scratch folder");
 
     println!(
-        "| rows | file MB | load ms | stats ms | bin ms, both plots | lasso ms | recount ms, both plots | shade ms, both plots | selection stats ms | sort ms | filter ms | selected |"
+        "| rows | file MB | load ms | stats ms | bin ms, both plots | lasso ms | recount ms, both plots | shade ms, both plots | selection stats ms | sort ms | filter ms | histogram ms | histogram with selection ms | range ms | selected |"
     );
-    println!("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
+    println!("|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|");
 
     for rows in [50_000, 1_000_000] {
         let path = dir.join(format!("gaia-{rows}.fits"));
@@ -90,8 +91,24 @@ fn main() {
             std::hint::black_box(visible(rows, Some(&order), Some(&selection)));
         });
 
+        let span = Scale::fit(cmd.1);
+        let none = Selection::default();
+        let histogram_time = median(|| {
+            std::hint::black_box(Histogram::new(cmd.1, span.start, span.end, BINS, &none));
+        });
+        let histogram_selected_time = median(|| {
+            std::hint::black_box(Histogram::new(
+                cmd.1, span.start, span.end, BINS, &selection,
+            ));
+        });
+
+        let range = Interval::new(span.value(0.4), span.value(0.6)).expect("a valid range");
+        let range_time = median(|| {
+            std::hint::black_box(range.select(cmd.1));
+        });
+
         println!(
-            "| {rows} | {size:.1} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
+            "| {rows} | {size:.1} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |",
             ms(load),
             ms(stats_time),
             ms(bin_time),
@@ -101,6 +118,9 @@ fn main() {
             ms(selection_stats_time),
             ms(sort_time),
             ms(filter_time),
+            ms(histogram_time),
+            ms(histogram_selected_time),
+            ms(range_time),
             selection.count(),
         );
 
@@ -108,7 +128,7 @@ fn main() {
     }
 
     println!(
-        "\nGrids are {WIDTH} x {HEIGHT} cells. Every column but load is the median of {REPEATS} runs."
+        "\nGrids are {WIDTH} x {HEIGHT} cells. Histograms have {BINS} bins of phot_g_mean_mag, and the range holds its middle fifth. Every column but load is the median of {REPEATS} runs."
     );
 }
 
