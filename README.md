@@ -130,6 +130,11 @@ mise run check
   table, through the `skytable-archive` crate. The window does not offer queries
   yet. [Development](docs/development.md) shows how to run one from the command
   line.
+- Joins two tables by sky position, through the `skytable-xmatch` crate. For
+  each row of the first table it finds the nearest row of the second within a
+  radius in arcseconds, or every row within it, or it lists the rows with no
+  match. The joined table holds both tables' columns and the separation of each
+  pair. The window does not offer crossmatches yet.
 
 ## More
 

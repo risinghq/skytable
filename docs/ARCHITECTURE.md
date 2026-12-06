@@ -1,6 +1,6 @@
 # Architecture
 
-skytable is a Cargo workspace of four crates:
+skytable is a Cargo workspace of five crates:
 
 - [`skytable-core`](../crates/core) reads tables, computes column statistics,
   sorts and filters rows, bins points into density grids and histograms, and
@@ -15,6 +15,9 @@ skytable is a Cargo workspace of four crates:
   pinned to one zed revision in [its manifest](../crates/app/Cargo.toml).
 - [`skytable-archive`](../crates/archive) runs ADQL queries on the ESA Gaia
   archive and saves each result as a FITS file. It has no UI dependency, and the
+  app does not call it.
+- [`skytable-xmatch`](../crates/xmatch) matches the rows of two core tables by
+  sky position and joins them into a new table. It has no UI dependency, and the
   app does not call it.
 
 ## From a file to a frame
@@ -483,3 +486,78 @@ client against a local [fake archive](../crates/archive/tests/fake/mod.rs). It
 replays responses recorded from the Gaia archive, kept in
 [`tests/fixtures`](../crates/archive/tests/fixtures), so the tests need no
 network.
+
+## Crossmatching tables
+
+```mermaid
+flowchart LR
+    a[Table A] --> pa[Side::points]
+    b[Table B] --> pb[Side::points]
+    pb --> grid[Grid]
+    pa --> search[crossmatch]
+    grid --> search
+    search --> matches[Matches]
+    matches --> join[join]
+    join --> table[Table]
+```
+
+```rust
+let gaia = Side { table: &gaia, lon: "ra", lat: "dec" };
+let twomass = Side { table: &twomass, lon: "raj2000", lat: "dej2000" };
+
+let matches = crossmatch(&gaia, &twomass, 1.0, Mode::Best, &Cancel::new())?;
+let options = Join { prefix: "tmass", separation: "separation", outer: true };
+let joined = join(gaia.table, twomass.table, &matches, &options)?;
+```
+
+1. [`Side::points`](../crates/xmatch/src/matching/side.rs) reads a table's
+   longitude and latitude columns, in degrees, as `f64` with NaN for a missing
+   value. It turns each row into a unit vector, a
+   [`Point`](../crates/xmatch/src/sky/point.rs). A row whose longitude is not
+   finite, or whose latitude is not between −90° and 90°, has no point and never
+   matches. Unit vectors have no seam at right ascension 0° and no singularity
+   at the poles, so no later step treats either as a special case.
+2. [`Grid`](../crates/xmatch/src/sky/grid.rs) indexes table B. It cuts the cube
+   around the unit sphere into cubic cells at least as wide as the chord of the
+   radius, so every point within the radius lies in the 27 cells around the
+   query's cell. Each point's three cell indices pack into one 63-bit key, and
+   the points are sorted by key in parallel. The three cells along the last axis
+   are adjacent in key order, so 9 binary searches find the 27 cells. Cells are
+   never narrower than about 0.2″, so each index fits in 21 bits.
+3. [`crossmatch`](../crates/xmatch/src/matching/mod.rs) splits table A into
+   chunks of 4,096 rows and searches the chunks in parallel with `rayon`. The
+   separation of a candidate is `atan2(|a × b|, a · b)`, Vincenty's form, which
+   keeps its precision at small separations, where `acos(a · b)` loses it. A
+   pair matches when its separation in arcseconds is at most the radius. The
+   [`Mode`](../crates/xmatch/src/matching/mod.rs) picks the answer:
+   - `Best`: for each row of A, the nearest row of B. A tie goes to the first
+     row of B.
+   - `All`: every pair, nearest first within each row of A, then by row of B.
+   - `Unmatched`: the rows of A with no row of B within the radius, including
+     the rows without a position.
+
+   Pairs and rows come in the order of table A.
+
+4. A [`Cancel`](../crates/xmatch/src/cancel.rs) is a flag the caller sets from
+   any thread. `crossmatch` checks it after reading the positions, between the
+   steps of building the grid and before each chunk, and returns
+   `Error::Cancelled` once it is set. A chunk already started finishes first.
+5. [`join`](../crates/xmatch/src/join/mod.rs) builds a core `Table` from pairs:
+   the columns of A, the columns of B named `<prefix>_<name>`, and a real column
+   of separations with the unit `arcsec`, under the name the caller gives. Rows
+   follow table A. An outer join adds each row of A without a pair once, with
+   missing B cells and a missing separation. A missing real cell is NaN. A
+   missing integer cell takes the column's null. A column without one gets the
+   smallest value of its width that no row uses, and a column that uses every
+   value moves to the next wider width
+   ([`null.rs`](../crates/xmatch/src/join/null.rs)). An unsigned column without
+   a null takes the largest `u64`, or the smallest value no row uses when a row
+   holds it. From `Matches::Unmatched`, the joined table is the columns of A at
+   those rows. `join` refuses two column names that are equal ignoring case, and
+   a pair or row outside its table.
+
+[`tests/reference.rs`](../crates/xmatch/tests/reference.rs) checks each mode
+against a brute-force search over every pair of 2,000 random rows, some without
+a position, clustered across right ascension 0°, at both poles and at one other
+place. It runs at radii of 0.15″, 3″ and 40″, the first below the grid's
+smallest cell, and expects the same pairs and separations, bit for bit.

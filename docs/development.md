@@ -12,6 +12,9 @@ mise run bench   # time load, statistics, plots, histograms, lasso, range and so
 
 After those steps, the bench times the two examples in
 [Expressions](expressions.md) at 1,000,000 rows, on all cores and on one thread.
+Last, it crossmatches 100,000 and 1,000,000 rows per side within 1″, in each
+mode and with an outer join. The rows lie in a 10° field across right ascension
+0°, then over the whole sky.
 
 ## Sample tables
 
