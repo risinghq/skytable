@@ -6,13 +6,13 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px,
 };
-use skytable_core::sample;
 use skytable_core::select::{Interval, Selection};
 use skytable_core::table::Direction;
+use skytable_core::{fits, sample};
 
 use super::Workspace;
-use crate::document::{Document, Pane, Which};
-use crate::plot;
+use crate::document::{Calculated, Document, Format, Outcome, Pane, Subset, Which};
+use crate::{plot, text};
 
 const ROWS: usize = 5_000;
 
@@ -489,7 +489,7 @@ fn the_keyboard_chooses_an_axis_column(cx: &mut TestAppContext) {
     let workspace = opened.workspace.clone();
     opened.cx.update(|window, cx| {
         workspace.update(cx, |workspace, cx| {
-            workspace.settings = true;
+            workspace.side = Some(super::Side::Settings);
             workspace.fields[0].focus(window, cx);
             cx.notify();
         })
@@ -621,11 +621,13 @@ fn the_smallest_window_holds_every_pane(cx: &mut TestAppContext) {
 
     let window = Bounds::new(point(px(0.0), px(0.0)), smallest);
     let toolbar = bounds(&mut opened, "toolbar");
-    let settings = bounds(&mut opened, "plot-settings");
-    assert!(
-        toolbar.contains(&settings.origin) && settings.right() <= toolbar.right(),
-        "the settings button {settings:?} is inside the toolbar {toolbar:?}"
-    );
+    for button in ["plot-settings", "export"] {
+        let button_bounds = bounds(&mut opened, button);
+        assert!(
+            toolbar.contains(&button_bounds.origin) && button_bounds.right() <= toolbar.right(),
+            "the {button} button {button_bounds:?} is inside the toolbar {toolbar:?}"
+        );
+    }
 
     for pane in [
         "toolbar",
@@ -645,6 +647,162 @@ fn the_smallest_window_holds_every_pane(cx: &mut TestAppContext) {
             "{pane} {pane_bounds:?} is inside the window {window:?}"
         );
     }
+}
+
+#[gpui::test]
+fn a_table_export_holds_the_listed_rows_and_calculated_columns(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let doc = document(&mut opened);
+    let magnitude = column(&mut opened, "phot_g_mean_mag");
+
+    doc.update(&mut opened.cx, |document, cx| {
+        document
+            .add_column(
+                Calculated {
+                    name: "parallax_over_error".into(),
+                    unit: Some("1".into()),
+                    text: "parallax / parallax_error".into(),
+                },
+                cx,
+            )
+            .expect("a valid column");
+    });
+    settle(&mut opened.cx);
+    doc.update(&mut opened.cx, |document, cx| {
+        document
+            .set_filter("parallax_over_error > 5", cx)
+            .expect("a valid filter");
+        document.sort_by(magnitude, cx);
+    });
+    settle(&mut opened.cx);
+
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let cases = [
+        ("FITS", Format::Fits, "export.fits"),
+        ("CSV", Format::Csv, "export.ecsv"),
+    ];
+
+    for (name, format, file) in cases {
+        let path = folder.path().join(file);
+        doc.update(&mut opened.cx, |document, cx| {
+            document.export_table(format, Subset::Filtered, path.clone(), cx);
+        });
+        settle(&mut opened.cx);
+
+        doc.read_with(&opened.cx, |document, _| {
+            let table = &document.data.table;
+            let listed: Vec<usize> = (0..document.rows.len())
+                .filter_map(|index| document.rows.get(index))
+                .collect();
+
+            assert!(
+                !listed.is_empty() && listed.len() < ROWS,
+                "the filter keeps some rows"
+            );
+            assert!(
+                matches!(&document.export.outcome, Some(Outcome::Wrote(wrote)) if *wrote == path),
+                "{name}: the export reports where it saved"
+            );
+
+            if format == Format::Csv {
+                let written = std::fs::read_to_string(&path).expect("a readable export");
+                let lines = written.lines().filter(|line| !line.starts_with('#'));
+
+                assert!(written.starts_with("# %ECSV 1.0"), "{name}: an ECSV header");
+                assert_eq!(
+                    lines.count(),
+                    listed.len() + 1,
+                    "{name}: a header row and one line per listed row"
+                );
+                return;
+            }
+
+            let written = fits::read_path(&path).expect("a readable export").table;
+            assert_eq!(
+                written.rows(),
+                listed.len(),
+                "{name}: one row per listed row"
+            );
+            assert_eq!(
+                written.columns().len(),
+                table.columns().len(),
+                "{name}: every column, calculated ones included"
+            );
+
+            for (got, want) in written.columns().iter().zip(table.columns()) {
+                let values = want.values();
+                let expected: Vec<f64> = listed.iter().map(|&row| values[row]).collect();
+                let same = got
+                    .values()
+                    .iter()
+                    .zip(&expected)
+                    .all(|(a, b)| a == b || a.is_nan() && b.is_nan());
+
+                assert_eq!(
+                    (&got.name, &got.unit),
+                    (&want.name, &want.unit),
+                    "{name}: column header"
+                );
+                assert!(same, "{name}: {} holds the listed rows in order", want.name);
+            }
+        });
+    }
+}
+
+#[gpui::test]
+fn a_plot_export_is_a_png_of_the_figure(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let doc = document(&mut opened);
+    let folder = tempfile::tempdir().expect("a temporary folder");
+
+    for (name, pane) in [
+        ("scatter plot", Pane::Plot(0)),
+        ("histogram", Pane::Histogram),
+    ] {
+        let path = folder.path().join(format!("{name}.png"));
+        doc.update(&mut opened.cx, |document, cx| {
+            let sketch = plot::Sketch::new(document, pane).expect("a drawn pane");
+            document.export_plot(move || sketch.draw(), path.clone(), cx);
+        });
+        settle(&mut opened.cx);
+
+        let file = std::fs::File::open(&path).expect("the exported image");
+        let reader = png::Decoder::new(std::io::BufReader::new(file))
+            .read_info()
+            .expect("a PNG header");
+        let info = reader.info();
+
+        assert_eq!(
+            (info.width, info.height),
+            (1600, 1200),
+            "{name}: twice the 800 by 600 figure"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_failed_export_says_why_in_spanish(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let doc = document(&mut opened);
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let path = folder.path().join("missing").join("export.fits");
+
+    doc.update(&mut opened.cx, |document, cx| {
+        document.export_table(Format::Fits, Subset::All, path.clone(), cx);
+    });
+    settle(&mut opened.cx);
+
+    doc.read_with(&opened.cx, |document, _| {
+        let Some(Outcome::Failed(failed, error)) = &document.export.outcome else {
+            panic!("the export into a missing folder fails");
+        };
+
+        assert_eq!(
+            text::write_error(failed, error),
+            "No se pudo guardar export.fits: la carpeta ya no existe. Elija otra."
+        );
+    });
+    assert!(!path.exists(), "no file is left behind");
 }
 
 fn press(opened: &mut Opened, key: &'static str) {
