@@ -3,6 +3,7 @@ mod order;
 mod stats;
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use rayon::prelude::*;
 
@@ -129,7 +130,7 @@ fn as_reals<T: Integer>(values: &[T], null: Option<T>) -> Vec<f64> {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Table {
     rows: usize,
-    columns: Vec<Column>,
+    columns: Vec<Arc<Column>>,
 }
 
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -140,6 +141,9 @@ pub enum TableError {
         found: usize,
         rows: usize,
     },
+
+    #[error("the table already has a column named {0}")]
+    Duplicate(String),
 }
 
 impl Table {
@@ -152,19 +156,44 @@ impl Table {
             });
         }
 
-        Ok(Self { rows, columns })
+        Ok(Self {
+            rows,
+            columns: columns.into_iter().map(Arc::new).collect(),
+        })
     }
 
     pub fn rows(&self) -> usize {
         self.rows
     }
 
-    pub fn columns(&self) -> &[Column] {
+    pub fn columns(&self) -> &[Arc<Column>] {
         &self.columns
     }
 
     pub fn column(&self, name: &str) -> Option<&Column> {
-        self.position(name).map(|index| &self.columns[index])
+        self.position(name)
+            .map(|index| self.columns[index].as_ref())
+    }
+
+    pub fn push(&mut self, column: Column) -> Result<(), TableError> {
+        if column.data.len() != self.rows {
+            return Err(TableError::Length {
+                name: column.name,
+                found: column.data.len(),
+                rows: self.rows,
+            });
+        }
+
+        if self.position(&column.name).is_some() {
+            return Err(TableError::Duplicate(column.name));
+        }
+
+        self.columns.push(Arc::new(column));
+        Ok(())
+    }
+
+    pub fn truncate(&mut self, columns: usize) {
+        self.columns.truncate(columns);
     }
 
     pub fn position(&self, name: &str) -> Option<usize> {

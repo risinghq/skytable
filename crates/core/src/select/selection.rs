@@ -56,4 +56,15 @@ impl Selection {
 
         Self::from_mask(mask)
     }
+
+    pub fn intersection(&self, other: &Selection) -> Self {
+        let mask = self
+            .mask
+            .iter()
+            .zip(&other.mask)
+            .map(|(&mine, &theirs)| mine && theirs)
+            .collect();
+
+        Self::from_mask(mask)
+    }
 }
