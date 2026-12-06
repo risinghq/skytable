@@ -14,6 +14,16 @@ fn edits_a_selection_by_row() {
         ("toggle a row on", picked.toggled(5, 0), vec![0, 1, 3]),
         ("toggle a row off", picked.toggled(5, 3), vec![1]),
         ("toggle on an empty selection", empty.toggled(5, 4), vec![4]),
+        (
+            "intersect with another selection",
+            picked.intersection(&Selection::from_rows(5, [0, 3, 4])),
+            vec![3],
+        ),
+        (
+            "intersect with an empty selection",
+            picked.intersection(&empty),
+            vec![],
+        ),
     ];
 
     for (name, selection, want) in cases {

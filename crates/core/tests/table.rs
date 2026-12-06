@@ -1,5 +1,7 @@
 use skytable_core::select::Selection;
-use skytable_core::table::{Column, Data, Direction, Precision, Table, rounded, sort, visible};
+use skytable_core::table::{
+    Column, Data, Direction, Precision, Table, TableError, rounded, sort, visible,
+};
 
 fn real(name: &str, values: &[f64], precision: Precision) -> Column {
     Column {
@@ -141,6 +143,54 @@ fn sorts_with_missing_values_last() {
     for (name, column, direction, want) in cases {
         assert_eq!(sort(&column, direction), want, "{name}");
     }
+}
+
+#[test]
+fn adds_and_removes_columns() {
+    let table =
+        Table::new(2, vec![real("mag", &[1.0, 2.0], Precision::Single)]).expect("a valid table");
+
+    let cases = [
+        (
+            "a new name",
+            real("colour", &[0.5, 0.7], Precision::Double),
+            Ok(vec!["mag", "colour"]),
+        ),
+        (
+            "a name that differs only in case",
+            real("MAG", &[0.5, 0.7], Precision::Double),
+            Err(TableError::Duplicate("MAG".into())),
+        ),
+        (
+            "a column of another length",
+            real("colour", &[0.5], Precision::Double),
+            Err(TableError::Length {
+                name: "colour".into(),
+                found: 1,
+                rows: 2,
+            }),
+        ),
+    ];
+
+    for (name, column, want) in cases {
+        let mut grown = table.clone();
+        let names = grown.push(column).map(|()| {
+            grown
+                .columns()
+                .iter()
+                .map(|column| column.name.as_str())
+                .collect::<Vec<_>>()
+        });
+
+        assert_eq!(names, want, "{name}");
+    }
+
+    let mut grown = table.clone();
+    grown
+        .push(real("colour", &[0.5, 0.7], Precision::Double))
+        .expect("a new column");
+    grown.truncate(1);
+    assert_eq!(grown, table, "truncating drops the added column");
 }
 
 #[test]
