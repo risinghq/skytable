@@ -10,6 +10,9 @@ mise run check   # lint, then test
 mise run bench   # time load, statistics, plots, lasso and sort at 50,000 and 1,000,000 rows
 ```
 
+After those steps, the bench times the two examples in
+[Expressions](expressions.md) at 1,000,000 rows, on all cores and on one thread.
+
 ## Sample tables
 
 The core crate writes synthetic tables. A `gaia` table is a Gaia DR3 query

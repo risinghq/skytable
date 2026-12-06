@@ -1,10 +1,13 @@
 # Architecture
 
-skytable is a Cargo workspace of two crates:
+skytable is a Cargo workspace of three crates:
 
 - [`skytable-core`](../crates/core) reads tables, computes column statistics,
   sorts and filters rows, bins points into density grids and selects rows with a
   lasso. It has no UI dependency.
+- [`skytable-expr`](../crates/expr) parses and evaluates the
+  [expression language](expressions.md) over columns its caller lends it. It
+  depends on neither of the other crates, and neither of them uses it.
 - [`skytable`](../crates/app) is the desktop app. It draws the core's output
   with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui),
   pinned to one zed revision in [its manifest](../crates/app/Cargo.toml).
@@ -153,6 +156,74 @@ field.
 [`rfd`](https://docs.rs/rfd). On Linux the dialog comes from the XDG desktop
 portal. The chosen file loads through the same path as a file named on the
 command line.
+
+## From text to values
+
+```mermaid
+flowchart LR
+    columns[Columns] --> compile
+    text[Text] --> lexer[parse::lexer] --> parser[parse::parse]
+    parser --> node[Node] --> compile[compile::compile]
+    compile --> tree[Num or Cond]
+    tree --> eval[eval::numbers or eval::mask]
+    eval --> output[Values or mask]
+```
+
+```rust
+let mut columns = Columns::new(rows);
+columns.insert("parallax", Column::Real(&parallax))?;
+columns.insert("parallax_over_error", Column::Real(&over_error))?;
+
+let keep: Vec<bool> =
+    Condition::parse("parallax > 0 && parallax_over_error > 10", &columns)?.evaluate();
+```
+
+1. The caller builds [`Columns`](../crates/expr/src/columns.rs): a row count,
+   then named slices it lends. A column is real (`f64`), integer (`i64`) or
+   unsigned (`u64`), each with an optional null value, or logical (`bool`).
+   `insert` refuses a column of another length or a name already present.
+2. `Expr::parse` returns a number or a condition. `Number::parse` and
+   `Condition::parse` ask for one of them
+   ([`expr.rs`](../crates/expr/src/expr.rs)). The
+   [lexer](../crates/expr/src/parse/lexer.rs) splits the text into tokens with
+   byte ranges. The [parser](../crates/expr/src/parse/mod.rs) climbs the
+   precedence levels by recursive descent and builds a
+   [`Node`](../crates/expr/src/parse/ast.rs) tree. Each node keeps its byte
+   range and its depth. A run of `+` and `-`, of `*`, `/` and `%`, of `and` or
+   of `or` is one node with a list of operands. Parsing, compiling and
+   evaluating loop over a list and recurse into nested nodes, so the parser
+   refuses more than 50 levels of nesting. At that limit a debug build needs
+   about 1 MiB of stack, below the 2 MiB of a Rust thread.
+3. [`compile`](../crates/expr/src/compile/mod.rs) resolves each name through
+   `Columns` and each call through the
+   [function table](../crates/expr/src/compile/function.rs). It checks the types
+   and builds a `Num` ([`number.rs`](../crates/expr/src/eval/number.rs)) or
+   `Cond` ([`condition.rs`](../crates/expr/src/eval/condition.rs)) tree that
+   borrows the column slices. A subtree of constants folds into one constant.
+   Integer operands are integer columns and literals, and `+`, `-`, `*`, `%` and
+   signs on them. They compile to an [`Exact`](../crates/expr/src/eval/exact.rs)
+   tree that computes each row on `i128`. A comparison of two integer operands
+   compares the exact values. In a number, an `Exact` tree converts only its
+   result to `f64`. An overflow or a remainder by 0 gives a missing value. The
+   first problem stops parsing with an [`Error`](../crates/expr/src/error.rs):
+   an `ErrorKind` with its data and the byte range of the text at fault, which
+   the app can word in any language.
+4. `evaluate` splits the rows into chunks of 2,048 and evaluates the chunks in
+   parallel with `rayon` ([`eval/mod.rs`](../crates/expr/src/eval/mod.rs)).
+   Inside a chunk, each node fills a buffer for all the chunk's rows before its
+   parent reads it, so each operator is one loop. A worker reuses its buffers
+   through [`Scratch`](../crates/expr/src/eval/scratch.rs). A constant right
+   operand is read as a scalar, with no buffer.
+
+A number buffer holds finite values and NaN only, and its zeros are positive.
+Loading turns NaN, infinities and null values into NaN, and every operator turns
+a result that is not finite into NaN and −0 into 0
+([`op.rs`](../crates/expr/src/eval/op.rs)). So `atan2` never sees a sign on a
+zero. `pow`, `min` and `max` check for NaN themselves, because IEEE gives them a
+number for some NaN operands. A condition buffer holds a
+[`Truth`](../crates/expr/src/eval/truth.rs) per row, ordered false < unknown <
+true. `and` takes the minimum, `or` the maximum and `not` reverses the order.
+The mask is true where the truth is true.
 
 ## Look
 

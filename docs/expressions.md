@@ -1,0 +1,152 @@
+# Expressions
+
+The `skytable-expr` crate computes a column or filters rows from one line of
+text. A number expression gives one value per row:
+
+```text
+phot_g_mean_mag + 5 * log10(parallax) - 10
+```
+
+A condition keeps the rows where it is true:
+
+```text
+parallax > 0 && parallax_over_error > 10
+```
+
+## Values
+
+| Write                       | Means                                          |
+| --------------------------- | ---------------------------------------------- |
+| `12`, `0.5`, `.5`, `1.5e-3` | A number.                                      |
+| `parallax`, `_x2`           | The column with that name.                     |
+| `"flux (e-/s)"`             | A column whose name is not a plain word.       |
+| `"say ""hi"""`              | A quote inside a quoted name is written twice. |
+| `(` … `)`                   | Groups an expression.                          |
+
+A plain name starts with a letter or `_` and goes on with letters, digits and
+`_`. A name first matches a column of the same case. If none matches, it matches
+a column that differs only in case. A name that matches several such columns is
+an error. `and`, `or` and `not` are operators in any case, so a column with one
+of those names must be quoted.
+
+A name directly followed by `(` calls a function, so `max + max(1, 2)` reads the
+column `max` and calls the function `max`.
+
+An expression is either a number or a condition. Real, integer and unsigned
+columns are numbers. A logical column is a condition.
+
+## Operators
+
+From the loosest to the tightest:
+
+| Operators                            | Operands  | Result    | Grouping      |
+| ------------------------------------ | --------- | --------- | ------------- |
+| `\|\|`, `or`                         | condition | condition | left to right |
+| `&&`, `and`                          | condition | condition | left to right |
+| `!`, `not`                           | condition | condition | prefix        |
+| `<` `<=` `>` `>=` `==` `=` `!=` `<>` | number    | condition | none          |
+| `+` `-`                              | number    | number    | left to right |
+| `*` `/` `%`                          | number    | number    | left to right |
+| `-` `+` (sign)                       | number    | number    | prefix        |
+| `^` (power)                          | number    | number    | right to left |
+
+So `-2 ^ 2` is −4, `2 ^ 3 ^ 2` is 512, and `not parallax > 0` negates the
+comparison. Comparisons do not chain: write `0 < x && x < 2`, not `0 < x < 2`.
+
+`a % b` is the remainder of `a / b`. It is at least 0 and below `abs(b)`:
+`-7 % 3` is 2, and `-1e-20 % 360` is 0.
+
+An integer operand is an integer or unsigned column, a whole number written
+without a point or an exponent, or `+`, `-`, `*`, `%` or a sign applied to
+integer operands. Integer operands are computed as exact 128-bit integers, in a
+number and in a condition alike. A comparison of two integer operands compares
+the exact integers, so `source_id == 5853498713190525696 + 1` finds one Gaia
+source although a 64-bit float cannot hold that id. A number rounds only its
+final result to a 64-bit float, so `source_id % 1000` gives the last three
+digits of the id. If an integer operand leaves the 128-bit range or takes a
+remainder by 0, it is missing. Every other number is a 64-bit float.
+
+A zero result has no sign: `-0`, `0 * -1` and `sin(180)` all give 0, so
+`atan2(sin(180), cos(180))` is 180.
+
+## Functions
+
+Function names ignore case. Angles are in degrees.
+
+| Function                          | Gives                                       |
+| --------------------------------- | ------------------------------------------- |
+| `log10(x)`, `ln(x)`, `exp(x)`     | Base-10 logarithm, natural logarithm, e^x.  |
+| `sqrt(x)`, `abs(x)`, `pow(x, y)`  | Square root, absolute value, x^y.           |
+| `sin(x)`, `cos(x)`, `tan(x)`      | Trigonometry of an angle in degrees.        |
+| `asin(x)`, `acos(x)`, `atan(x)`   | The angle in degrees.                       |
+| `atan2(y, x)`                     | The angle of the point (x, y), in degrees.  |
+| `hypot(x, y)`                     | √(x² + y²).                                 |
+| `min(x, y)`, `max(x, y)`          | The smaller or larger value.                |
+| `floor(x)`, `ceil(x)`, `round(x)` | Rounding. `round` takes halves away from 0. |
+| `missing(x)`                      | A condition: true where `x` is missing.     |
+
+`missing` takes a number or a condition. It is never missing itself.
+
+At a multiple of 90°, `sin`, `cos` and `tan` give exactly 0, 1 or −1, and `tan`
+of 90° or 270° is missing.
+
+## Missing values
+
+A value is missing when:
+
+- a real column holds NaN or an infinity;
+- an integer or unsigned column holds its null value;
+- a whole number in the text lies outside the 128-bit range, such as
+  `170141183460469231731687303715884105728`;
+- a result is undefined or infinite, such as `log10(-1)`, `sqrt(-1)`, `1 / 0` or
+  `exp(1000)`.
+
+A number computed from a missing value is missing, including `pow(x, 0)`,
+`min(x, y)` and `max(x, y)`. A number expression gives NaN for a missing value.
+
+A comparison with a missing operand is unknown. Conditions follow three-valued
+logic:
+
+| `a`     | `b`     | `a and b` | `a or b` | `not a` |
+| ------- | ------- | --------- | -------- | ------- |
+| true    | unknown | unknown   | true     | false   |
+| false   | unknown | false     | unknown  | true    |
+| unknown | unknown | unknown   | unknown  | unknown |
+
+A filter keeps only the rows where the condition is true. A comparison with a
+missing value is never true, and neither is its negation: for a row with no
+parallax, both `parallax > 0` and `not parallax > 0` drop the row.
+`parallax > 0 or flag` keeps it when `flag` is true. `missing(parallax)` selects
+the rows with no parallax.
+
+## Errors
+
+An error names its kind and the byte range of the text it concerns.
+
+| Kind                   | Example                    | Range                      |
+| ---------------------- | -------------------------- | -------------------------- |
+| `Empty`                | only spaces                | The whole text.            |
+| `TooDeep`              | 51 nested parentheses      | The 51st `(`.              |
+| `UnexpectedCharacter`  | `parallax # 2`             | `#`                        |
+| `InvalidNumber`        | `1e+`, `1e999`             | The number.                |
+| `UnclosedQuote`        | `"flux`                    | From the quote to the end. |
+| `EmptyName`            | `""`                       | The quotes.                |
+| `ExpectedOperand`      | `parallax +`               | The token found.           |
+| `ExpectedOperator`     | `parallax 2`               | `2`                        |
+| `UnclosedParenthesis`  | `2 * (1 + x`               | `(`                        |
+| `UnmatchedParenthesis` | `parallax)`                | `)`                        |
+| `UnknownColumn`        | `paralax`                  | The name.                  |
+| `AmbiguousColumn`      | `gmag` with `Gmag`, `GMAG` | The name.                  |
+| `UnknownFunction`      | `log(x)`                   | `log`                      |
+| `ArgumentCount`        | `sqrt(1, 2)`               | The call.                  |
+| `TypeMismatch`         | `1 + (x > 0)`              | `(x > 0)`                  |
+
+At the end of the text, the range is empty and starts at the text's length.
+
+An expression nests at most 50 levels, counted two ways. Each operation is one
+level above its operands. A run of `+` and `-`, of `*`, `/` and `%`, of `and` or
+of `or` is one operation, so `a + b - c` is one level above its columns, and any
+number of conditions joined by `or` is one level above them. Each parenthesis,
+sign, `not`, function argument and exponent also opens one level as it is read,
+so `((1))` is two levels deep. A 51st level on either count gives `TooDeep`. Its
+range is the token that opens the extra level, or the operation that reaches it.

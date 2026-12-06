@@ -73,9 +73,14 @@ mise run check
   or **Limpiar selección** clears it.
 - Saves a selection under a name while the table is open. A click on a saved
   selection brings it back.
+- Computes columns such as `phot_g_mean_mag + 5 * log10(parallax) - 10` and
+  filters rows with conditions such as
+  `parallax > 0 && parallax_over_error > 10`, in the `skytable-expr` crate. The
+  window does not offer expressions.
 
 ## More
 
+- [Expressions](docs/expressions.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Development](docs/development.md)
 
