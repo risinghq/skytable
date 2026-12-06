@@ -1,8 +1,12 @@
+mod expression;
+
 use std::io::ErrorKind;
 
 use skytable_core::fits::ReadError;
 use skytable_core::plot::{Axes, Diagram, diagram};
 use skytable_core::table::Table;
+
+pub use expression::*;
 
 const GROUP_SEPARATOR: char = '\u{a0}';
 

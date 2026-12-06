@@ -58,15 +58,19 @@ impl Document {
     }
 
     fn set_axes(&mut self, plot: usize, axes: Axes, cx: &mut Context<Self>) {
+        let revision = self.revision;
         let Some(state) = self.plots.get_mut(plot) else {
             return;
         };
 
-        let drawn = state.series.clone().filter(|series| series.draws(axes));
+        let drawn = state
+            .series
+            .clone()
+            .filter(|series| series.draws(axes, revision));
         let building = state
             .series
             .as_ref()
-            .is_some_and(|series| !series.draws(state.axes))
+            .is_some_and(|series| !series.draws(state.axes, revision))
             && state.axes.columns() == axes.columns();
         state.axes = axes;
         state.lasso.clear();
@@ -81,10 +85,17 @@ impl Document {
             return;
         }
 
+        self.build_series(plot, false, cx);
+    }
+
+    pub(super) fn build_series(&mut self, plot: usize, keep_view: bool, cx: &mut Context<Self>) {
+        let source = self.source();
+        let state = &mut self.plots[plot];
+
         state.request += 1;
         let request = state.request;
-        let data = self.data.clone();
-        let job = cx.background_spawn(async move { Series::new(&data.table, axes) });
+        let axes = state.axes;
+        let job = cx.background_spawn(async move { Series::new(&source, axes) });
 
         cx.spawn(async move |this, cx| {
             let series = job.await;
@@ -95,7 +106,15 @@ impl Document {
                     return;
                 }
 
-                state.view = series.full(state.axes);
+                let full = series.full(state.axes);
+                let same = state
+                    .series
+                    .as_ref()
+                    .is_some_and(|old| old.full(state.axes) == full);
+                if !(keep_view && same) {
+                    state.view = full;
+                }
+
                 state.series = Some(Arc::new(series));
                 cx.notify();
             })

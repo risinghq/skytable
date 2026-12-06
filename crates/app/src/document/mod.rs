@@ -1,8 +1,11 @@
+mod calculated;
 mod dataset;
+mod filter;
 mod gesture;
 mod histogram;
 mod plots;
 mod raster;
+mod scope;
 mod series;
 
 use std::cell::RefCell;
@@ -15,10 +18,12 @@ use skytable_core::select::Selection;
 use skytable_core::table::{Direction, Stats, sort, visible};
 
 pub use dataset::{Dataset, Loaded, load};
+pub use filter::Filter;
 pub use gesture::{Pane, Stroke};
 pub use histogram::{BINS, HistogramPlot};
 pub use plots::Plot;
-pub use series::{Series, Values};
+pub use scope::{Calculated, Dependent, Problem};
+pub use series::{Series, Source, Values};
 
 use crate::{text, timing};
 
@@ -95,6 +100,11 @@ pub struct Document {
     pub position: Position,
     pub plots: Vec<Plot>,
     pub histogram: Option<HistogramPlot>,
+    pub calculated: Vec<Calculated>,
+    pub deriving: bool,
+    pub filter: Filter,
+    revision: u64,
+    picked: Arc<Selection>,
     order: Option<Arc<Vec<u32>>>,
     retired: Retired,
     select_request: u64,
@@ -119,7 +129,7 @@ impl Document {
 
         Self {
             rows: Rows::All(dataset.table.rows()),
-            data: Arc::new(dataset),
+            data: dataset,
             selection: Arc::default(),
             generation: 0,
             selected_stats: None,
@@ -129,6 +139,11 @@ impl Document {
             position: Position::default(),
             plots,
             histogram,
+            calculated: Vec::new(),
+            deriving: false,
+            filter: Filter::default(),
+            revision: 0,
+            picked: Arc::default(),
             order: None,
             retired,
             select_request: 0,
@@ -139,6 +154,30 @@ impl Document {
 
     pub fn total(&self) -> usize {
         self.data.table.rows()
+    }
+
+    pub fn source(&self) -> Source {
+        Source {
+            data: self.data.clone(),
+            filter: self.filter.shown().cloned(),
+            revision: self.revision,
+        }
+    }
+
+    pub fn shown_stats(&self, column: usize) -> &Stats {
+        self.filter
+            .shown()
+            .and(self.filter.stats.as_ref())
+            .and_then(|stats| stats.get(column))
+            .unwrap_or(&self.data.stats[column])
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        for plot in 0..self.plots.len() {
+            self.build_series(plot, true, cx);
+        }
+
+        self.build_values(true, cx);
     }
 
     pub fn release(&mut self) {
@@ -157,8 +196,16 @@ impl Document {
         }
     }
 
-    fn select(&mut self, selection: Arc<Selection>, cx: &mut Context<Self>) {
-        self.selection = selection;
+    fn select(&mut self, picked: Arc<Selection>, cx: &mut Context<Self>) {
+        self.picked = picked;
+        self.apply_selection(cx);
+    }
+
+    fn apply_selection(&mut self, cx: &mut Context<Self>) {
+        self.selection = match self.filter.shown() {
+            Some(passed) if !self.picked.is_empty() => Arc::new(self.picked.intersection(passed)),
+            _ => self.picked.clone(),
+        };
         self.generation += 1;
         self.selected_stats = None;
 
@@ -171,7 +218,7 @@ impl Document {
         self.position.cursor = None;
         self.position.anchor = None;
 
-        if !self.selection.is_empty() {
+        if !self.picked.is_empty() {
             self.set_selection(Arc::default(), cx);
         }
     }
@@ -220,9 +267,13 @@ impl Document {
             _ => Some(Direction::Ascending),
         };
         self.sort = direction.map(|direction| (column, direction));
+        self.order_by(cx);
+    }
+
+    fn order_by(&mut self, cx: &mut Context<Self>) {
         self.order_request += 1;
 
-        let Some(direction) = direction else {
+        let Some((column, direction)) = self.sort else {
             self.order = None;
             self.relist(cx);
             cx.notify();
@@ -277,12 +328,16 @@ impl Document {
         let total = self.total();
         let order = self.order.clone();
 
-        if !self.only_selected {
+        let only = if self.only_selected {
+            Some(self.selection.clone())
+        } else {
+            self.filter.shown().cloned()
+        };
+        let Some(only) = only else {
             self.show(order.map_or(Rows::All(total), Rows::Listed));
             return;
-        }
+        };
 
-        let only = self.selection.clone();
         let job = cx.background_spawn(async move {
             Arc::new(visible(
                 total,
@@ -319,7 +374,7 @@ impl Document {
         let total = self.total();
 
         let selection = match (pick, self.position.anchor) {
-            (Pick::Toggle, _) => self.selection.toggled(total, row),
+            (Pick::Toggle, _) => self.picked.toggled(total, row),
             (Pick::Extend, Some(anchor)) => {
                 let range = anchor.min(index)..=anchor.max(index);
                 Selection::from_rows(total, range.filter_map(|i| self.rows.get(i)))

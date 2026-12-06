@@ -13,6 +13,7 @@ pub const TEXT_TITLE: Pixels = px(16.0);
 const NEUTRAL_HUE: f32 = 255.0;
 const ACCENT_HUE: f32 = 262.0;
 const WARNING_HUE: f32 = 80.0;
+const DANGER_HUE: f32 = 27.0;
 
 pub const ROW: Pixels = px(24.0);
 pub const CONTROL: Pixels = px(28.0);
@@ -56,6 +57,14 @@ pub fn warning_line() -> Rgba {
 
 pub fn warning_ink() -> Rgba {
     oklch(0.36, 0.07, WARNING_HUE)
+}
+
+pub fn danger() -> Rgba {
+    oklch(0.55, 0.19, DANGER_HUE)
+}
+
+pub fn danger_ink() -> Rgba {
+    oklch(0.46, 0.16, DANGER_HUE)
 }
 
 pub fn density() -> Ramp {

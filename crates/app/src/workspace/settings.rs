@@ -5,6 +5,7 @@ use gpui::{
     Window, actions, anchored, deferred, div, px,
 };
 
+use super::panel::{label, panel};
 use super::{SETTINGS_WIDTH, Workspace};
 use skytable_core::table::Table;
 
@@ -131,60 +132,15 @@ pub fn render(
         sections.push(histogram_section(workspace, doc, cx));
     }
 
-    div()
-        .id("settings")
-        .debug_selector(|| "settings-panel".into())
-        .role(Role::Complementary)
-        .aria_label(text::PLOT_SETTINGS)
-        .flex()
-        .flex_col()
-        .flex_none()
-        .w(px(SETTINGS_WIDTH))
-        .bg(theme::neutral(1))
-        .border_1()
-        .border_color(theme::neutral(4))
-        .rounded(px(8.0))
-        .child(
-            div()
-                .flex()
-                .flex_none()
-                .items_center()
-                .h(px(40.0))
-                .pl(px(16.0))
-                .pr(px(8.0))
-                .border_b_1()
-                .border_color(theme::neutral(4))
-                .child(
-                    div()
-                        .id("settings-title")
-                        .role(Role::Heading)
-                        .flex_1()
-                        .text_size(theme::TEXT_TITLE)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(text::PLOT_SETTINGS),
-                )
-                .child(
-                    icon_button("close-settings", "×", text::CLOSE_SETTINGS).on_click(cx.listener(
-                        |this, _, window, cx| {
-                            this.settings = false;
-                            this.close_menu(window, cx);
-                            cx.notify();
-                        },
-                    )),
-                ),
-        )
-        .child(
-            div()
-                .id("settings-body")
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h_0()
-                .gap(px(24.0))
-                .p(px(16.0))
-                .overflow_y_scroll()
-                .children(sections),
-        )
+    let close = icon_button("close-settings", "×", text::CLOSE_SETTINGS).on_click(cx.listener(
+        |this, _, window, cx| {
+            this.settings = false;
+            this.close_menu(window, cx);
+            cx.notify();
+        },
+    ));
+
+    panel("settings", text::PLOT_SETTINGS, close, sections)
 }
 
 fn section(
@@ -354,14 +310,6 @@ fn heading(id: impl Into<gpui::ElementId>, name: String, title: String) -> impl 
                 .text_color(theme::neutral(11))
                 .child(title),
         )
-}
-
-fn label(content: &'static str) -> impl IntoElement {
-    div()
-        .text_size(theme::TEXT_SMALL)
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(theme::neutral(11))
-        .child(content)
 }
 
 fn column_field(

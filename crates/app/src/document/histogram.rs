@@ -67,6 +67,7 @@ impl HistogramPlot {
 
 impl Document {
     pub fn set_histogram_column(&mut self, column: usize, cx: &mut Context<Self>) {
+        let revision = self.revision;
         let Some(state) = self.histogram.as_mut() else {
             return;
         };
@@ -76,14 +77,28 @@ impl Document {
         state.request += 1;
         cx.notify();
 
-        if let Some(values) = state.values.as_ref().filter(|v| v.column == column) {
+        if let Some(values) = state
+            .values
+            .as_ref()
+            .filter(|values| values.shows(column, revision))
+        {
             state.view = values.fit;
             return;
         }
 
+        self.build_values(false, cx);
+    }
+
+    pub(super) fn build_values(&mut self, keep_view: bool, cx: &mut Context<Self>) {
+        let source = self.source();
+        let Some(state) = self.histogram.as_mut() else {
+            return;
+        };
+
+        state.request += 1;
         let request = state.request;
-        let data = self.data.clone();
-        let job = cx.background_spawn(async move { Values::new(&data.table, column) });
+        let column = state.column;
+        let job = cx.background_spawn(async move { Values::new(&source, column) });
 
         cx.spawn(async move |this, cx| {
             let values = job.await;
@@ -96,7 +111,14 @@ impl Document {
                     return;
                 }
 
-                state.view = values.fit;
+                let same = state
+                    .values
+                    .as_ref()
+                    .is_some_and(|old| old.fit == values.fit);
+                if !(keep_view && same) {
+                    state.view = values.fit;
+                }
+
                 state.values = Some(Arc::new(values));
                 cx.notify();
             })

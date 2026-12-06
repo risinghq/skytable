@@ -42,8 +42,11 @@ pub fn render(
     let document = doc.read(cx);
     let selecting = !document.selection.is_empty();
     let only = document.only_selected;
+    let shown = document.filtered_rows();
     let status = if selecting {
-        text::selected(document.selection.count(), document.total())
+        text::selected(document.selection.count(), shown)
+    } else if document.filter.shown().is_some() {
+        text::shown(shown, document.total())
     } else {
         text::rows(document.total())
     };
@@ -85,9 +88,20 @@ pub fn render(
         })
         .on_click(cx.listener(|this, _, _, cx| {
             this.settings = !this.settings;
+            this.expressions.open = false;
             this.menu = None;
             cx.notify();
         }));
+
+    let expressions = button("expressions", text::EXPRESSIONS)
+        .debug_selector(|| "expressions".into())
+        .aria_expanded(workspace.expressions.open)
+        .when(workspace.expressions.open, |button| {
+            button
+                .bg(theme::accent_soft())
+                .border_color(theme::accent())
+        })
+        .on_click(cx.listener(|this, _, window, cx| this.toggle_expressions(window, cx)));
 
     bar = bar
         .child(name)
@@ -115,6 +129,7 @@ pub fn render(
         )
         .child(only_selected)
         .child(clear)
+        .child(expressions)
         .child(settings);
 
     bar

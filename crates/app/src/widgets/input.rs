@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler,
+    App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, ElementId, ElementInputHandler,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyBinding,
     LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
     Role, ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
@@ -58,21 +58,33 @@ pub fn bindings() -> Vec<KeyBinding> {
     ]
 }
 
+const ERROR_MARK: Pixels = px(8.0);
+const ERROR_LINE: Pixels = px(2.0);
+const CARET: Pixels = px(1.5);
+
 pub struct Submit;
+
+pub struct Changed;
 
 pub struct TextInput {
     focus: FocusHandle,
     content: SharedString,
     label: SharedString,
+    placeholder: bool,
     selected: Range<usize>,
     reversed: bool,
     marked: Option<Range<usize>>,
     layout: Option<ShapedLine>,
     bounds: Option<Bounds<Pixels>>,
+    scroll: Pixels,
     selecting: bool,
+    error: Option<SharedString>,
+    span: Option<Range<usize>>,
 }
 
 impl EventEmitter<Submit> for TextInput {}
+
+impl EventEmitter<Changed> for TextInput {}
 
 impl TextInput {
     pub fn new(label: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
@@ -80,13 +92,22 @@ impl TextInput {
             focus: cx.focus_handle().tab_stop(true),
             content: SharedString::default(),
             label: label.into(),
+            placeholder: true,
             selected: 0..0,
             reversed: false,
             marked: None,
             layout: None,
             bounds: None,
+            scroll: px(0.0),
             selecting: false,
+            error: None,
+            span: None,
         }
+    }
+
+    pub fn labelled(mut self) -> Self {
+        self.placeholder = false;
+        self
     }
 
     pub fn text(&self) -> &str {
@@ -94,11 +115,47 @@ impl TextInput {
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
-        self.content = SharedString::default();
-        self.selected = 0..0;
+        self.set_text("", cx);
+    }
+
+    pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.content = text.to_string().into();
+        self.selected = text.len()..text.len();
         self.reversed = false;
         self.marked = None;
+        self.span = None;
         cx.notify();
+    }
+
+    pub fn complete(
+        &mut self,
+        range: Range<usize>,
+        text: &str,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.replace(range.clone(), text);
+        self.move_to(range.start + text.len(), window, cx);
+        self.span = None;
+    }
+
+    pub fn set_error(
+        &mut self,
+        error: Option<SharedString>,
+        span: Option<Range<usize>>,
+        cx: &mut Context<Self>,
+    ) {
+        self.error = error;
+        self.span = span;
+        cx.notify();
+    }
+
+    pub fn cursor(&self) -> usize {
+        if self.reversed {
+            self.selected.start
+        } else {
+            self.selected.end
+        }
     }
 
     fn left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
@@ -232,14 +289,6 @@ impl TextInput {
         cx.notify();
     }
 
-    fn cursor(&self) -> usize {
-        if self.reversed {
-            self.selected.start
-        } else {
-            self.selected.end
-        }
-    }
-
     fn index_for_position(&self, position: Point<Pixels>) -> usize {
         if self.content.is_empty() {
             return 0;
@@ -255,7 +304,7 @@ impl TextInput {
             return self.content.len();
         }
 
-        line.closest_index_for_x(position.x - bounds.left())
+        line.closest_index_for_x(position.x - bounds.left() + self.scroll)
     }
 
     fn offset_from_utf16(&self, offset: usize) -> usize {
@@ -314,6 +363,14 @@ impl TextInput {
     fn replace(&mut self, range: Range<usize>, new_text: &str) {
         self.content =
             (self.content[..range.start].to_owned() + new_text + &self.content[range.end..]).into();
+    }
+
+    fn edited(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.span = None;
+
+        window.notify_text_input_changed(&self.focus);
+        cx.emit(Changed);
+        cx.notify();
     }
 }
 
@@ -387,8 +444,7 @@ impl EntityInputHandler for TextInput {
         self.reversed = false;
         self.marked = None;
 
-        window.notify_text_input_changed(&self.focus);
-        cx.notify();
+        self.edited(window, cx);
     }
 
     fn replace_and_mark_text_in_range(
@@ -419,8 +475,7 @@ impl EntityInputHandler for TextInput {
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
         self.reversed = false;
 
-        window.notify_text_input_changed(&self.focus);
-        cx.notify();
+        self.edited(window, cx);
     }
 
     fn bounds_for_range(
@@ -436,15 +491,11 @@ impl EntityInputHandler for TextInput {
         }
 
         let range = self.range_from_utf16(&range);
+        let left = bounds.left() - self.scroll;
+
         Some(Bounds::from_corners(
-            point(
-                bounds.left() + layout.x_for_index(range.start),
-                bounds.top(),
-            ),
-            point(
-                bounds.left() + layout.x_for_index(range.end),
-                bounds.bottom(),
-            ),
+            point(left + layout.x_for_index(range.start), bounds.top()),
+            point(left + layout.x_for_index(range.end), bounds.bottom()),
         ))
     }
 
@@ -472,7 +523,7 @@ impl EntityInputHandler for TextInput {
             return None;
         }
 
-        Some(self.offset_to_utf16(layout.closest_index_for_x(local.x)))
+        Some(self.offset_to_utf16(layout.closest_index_for_x(local.x + self.scroll)))
     }
 }
 
@@ -484,6 +535,8 @@ struct Prepainted {
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
+    error: Option<PaintQuad>,
+    scroll: Pixels,
 }
 
 impl Element for TextElement {
@@ -527,7 +580,7 @@ impl Element for TextElement {
         let cursor = input.cursor();
         let style = window.text_style();
 
-        let (shown, colour) = if content.is_empty() {
+        let (shown, colour) = if content.is_empty() && input.placeholder {
             (input.label.clone(), theme::neutral(11).into())
         } else {
             (content, style.color)
@@ -572,12 +625,21 @@ impl Element for TextElement {
             .text_system()
             .shape_line(shown, font_size, &runs, None);
 
+        let width = bounds.size.width - CARET;
+        let caret_x = line.x_for_index(cursor);
+        let farthest = (line.width - width).max(px(0.0));
+        let scroll = input
+            .scroll
+            .max(caret_x - width)
+            .min(caret_x)
+            .clamp(px(0.0), farthest);
+        let left = bounds.left() - scroll;
+
         let (selection, cursor) = if selected.is_empty() {
-            let x = line.x_for_index(cursor);
             let caret = fill(
                 Bounds::new(
-                    point(bounds.left() + x, bounds.top()),
-                    size(px(1.5), bounds.bottom() - bounds.top()),
+                    point(left + caret_x, bounds.top()),
+                    size(CARET, bounds.size.height),
                 ),
                 theme::accent(),
             );
@@ -586,14 +648,8 @@ impl Element for TextElement {
         } else {
             let highlight = fill(
                 Bounds::from_corners(
-                    point(
-                        bounds.left() + line.x_for_index(selected.start),
-                        bounds.top(),
-                    ),
-                    point(
-                        bounds.left() + line.x_for_index(selected.end),
-                        bounds.bottom(),
-                    ),
+                    point(left + line.x_for_index(selected.start), bounds.top()),
+                    point(left + line.x_for_index(selected.end), bounds.bottom()),
                 ),
                 theme::accent_soft(),
             );
@@ -601,10 +657,28 @@ impl Element for TextElement {
             (Some(highlight), None)
         };
 
+        let error = input.span.clone().map(|span| {
+            let start = line.x_for_index(span.start.min(input.content.len()));
+            let end = line.x_for_index(span.end.min(input.content.len()));
+            let end = if end > start { end } else { start + ERROR_MARK };
+
+            fill(
+                Bounds::from_corners(
+                    point(left + start, bounds.bottom() - ERROR_LINE),
+                    point(left + end, bounds.bottom()),
+                ),
+                theme::danger(),
+            )
+        });
+
+        self.input.update(cx, |input, _| input.scroll = scroll);
+
         Prepainted {
             line: Some(line),
             cursor,
             selection,
+            error,
+            scroll,
         }
     }
 
@@ -625,28 +699,37 @@ impl Element for TextElement {
             cx,
         );
 
-        if let Some(selection) = prepainted.selection.take() {
-            window.paint_quad(selection);
-        }
-
         let Some(line) = prepainted.line.take() else {
             return;
         };
-        line.paint(
-            bounds.origin,
-            window.line_height(),
-            gpui::TextAlign::Left,
-            None,
-            window,
-            cx,
-        )
-        .ok();
+        let origin = point(bounds.left() - prepainted.scroll, bounds.top());
+        let mask = ContentMask { bounds };
 
-        if focus.is_focused(window)
-            && let Some(cursor) = prepainted.cursor.take()
-        {
-            window.paint_quad(cursor);
-        }
+        window.with_content_mask(Some(mask), |window| {
+            if let Some(selection) = prepainted.selection.take() {
+                window.paint_quad(selection);
+            }
+
+            line.paint(
+                origin,
+                window.line_height(),
+                gpui::TextAlign::Left,
+                None,
+                window,
+                cx,
+            )
+            .ok();
+
+            if let Some(error) = prepainted.error.take() {
+                window.paint_quad(error);
+            }
+
+            if focus.is_focused(window)
+                && let Some(cursor) = prepainted.cursor.take()
+            {
+                window.paint_quad(cursor);
+            }
+        });
 
         self.input.update(cx, |input, _| {
             input.layout = Some(line);
@@ -658,12 +741,20 @@ impl Element for TextElement {
 impl Render for TextInput {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.focus.is_focused(window);
+        let border = match (&self.error, focused) {
+            (Some(_), _) => theme::danger(),
+            (None, true) => theme::accent(),
+            (None, false) => theme::neutral(8),
+        };
 
         div()
             .id("text-input")
             .role(Role::TextInput)
             .aria_label(self.label.clone())
             .aria_value(self.content.clone())
+            .when_some(self.error.clone(), |input, error| {
+                input.aria_description(error)
+            })
             .key_context(CONTEXT)
             .track_focus(&self.focus)
             .cursor(CursorStyle::IBeam)
@@ -690,11 +781,7 @@ impl Render for TextInput {
             .px(px(8.0))
             .rounded(theme::RADIUS)
             .border_1()
-            .border_color(if focused {
-                theme::accent()
-            } else {
-                theme::neutral(8)
-            })
+            .border_color(border)
             .bg(theme::neutral(1))
             .line_height(px(20.0))
             .overflow_hidden()

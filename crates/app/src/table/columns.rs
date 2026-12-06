@@ -50,7 +50,7 @@ pub fn columns(doc: &Entity<Document>, cx: &App) -> AnyElement {
                 .map(|index| {
                     let column = &table.columns()[index];
                     let unit = column.unit.clone().unwrap_or_default();
-                    let all = &document.data.stats[index];
+                    let all = document.shown_stats(index);
 
                     let first = line(
                         cell(NAME, column.name.clone())
@@ -69,7 +69,7 @@ pub fn columns(doc: &Entity<Document>, cx: &App) -> AnyElement {
                             .justify_start()
                             .pl(px(16.0))
                             .text_color(theme::accent());
-                        let stats = selected.as_ref().map(|stats| &stats[index]);
+                        let stats = selected.as_ref().and_then(|stats| stats.get(index));
 
                         match stats {
                             Some(stats) => line(label, figures(cell(UNIT, ""), stats)),

@@ -1,13 +1,22 @@
+mod completion;
 mod input;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyView, App, AppContext, Context, Div, ElementId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, Render, Role, SharedString, Stateful, StatefulInteractiveElement, Styled,
-    Toggled, Window, div, px,
+    KeyBinding, ParentElement, Render, Role, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, Toggled, Window, div, px,
 };
 
-pub use input::{Submit, TextInput, bindings};
+pub use completion::ExpressionField;
+pub use input::{Submit, TextInput};
+
+pub fn bindings() -> Vec<KeyBinding> {
+    let mut bindings = input::bindings();
+    bindings.extend(completion::bindings());
+
+    bindings
+}
 
 use crate::theme;
 

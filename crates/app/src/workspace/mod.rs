@@ -1,3 +1,5 @@
+mod expressions;
+mod panel;
 mod settings;
 mod sidebar;
 mod toolbar;
@@ -90,6 +92,7 @@ pub struct Workspace {
     error: Option<String>,
     sizes: Sizes,
     settings: bool,
+    expressions: expressions::Expressions,
     menu: Option<settings::Menu>,
     fields: [FocusHandle; settings::FIELDS],
     name: Entity<TextInput>,
@@ -106,6 +109,8 @@ impl Workspace {
 
         let name = cx.new(|cx| TextInput::new(text::SELECTION_NAME, cx));
         let submitted = cx.subscribe(&name, |this: &mut Self, _, _: &Submit, cx| this.save(cx));
+        let (expressions, mut subscriptions) = expressions::Expressions::new(window, cx);
+        subscriptions.push(submitted);
 
         let mut workspace = Self {
             focus,
@@ -116,13 +121,14 @@ impl Workspace {
             error: None,
             sizes: Sizes::default(),
             settings: false,
+            expressions,
             menu: None,
             fields: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             name,
             retired: Retired::default(),
             panning: Default::default(),
             grid: Grid::new(cx),
-            _subscriptions: vec![submitted],
+            _subscriptions: subscriptions,
         };
 
         for path in paths {
@@ -209,7 +215,10 @@ impl Workspace {
     }
 
     fn add(&mut self, doc: Entity<Document>, window: &mut Window, cx: &mut Context<Self>) {
-        let observer = cx.observe(&doc, |_, _, cx| cx.notify());
+        let observer = cx.observe(&doc, |this, _, cx| {
+            this.sync_names(cx);
+            cx.notify();
+        });
 
         self.tables.push(Opened {
             doc,
@@ -222,6 +231,7 @@ impl Workspace {
         self.active = index;
         self.menu = None;
         self.name.update(cx, |name, cx| name.clear(cx));
+        self.reset_expressions(cx);
 
         let title = match self.document() {
             Some(doc) => format!("{} — {TITLE}", doc.read(cx).data.name),
@@ -271,7 +281,8 @@ impl Workspace {
     fn resize(&mut self, event: &DragMoveEvent<Divider>, cx: &mut Context<Self>) {
         let bounds = event.bounds;
         let at = event.event.position;
-        let settings = if self.settings { SETTINGS_WIDTH } else { 0.0 } + f32::from(GAP);
+        let side = self.settings || self.expressions.open;
+        let settings = if side { SETTINGS_WIDTH } else { 0.0 } + f32::from(GAP);
 
         match *event.drag(cx) {
             Divider::Sidebar => {
@@ -432,7 +443,14 @@ impl Render for Workspace {
             .when_some(doc.as_ref().filter(|_| self.settings), |body, doc| {
                 body.child(div().w(GAP).flex_none())
                     .child(settings::render(self, doc, cx))
-            });
+            })
+            .when_some(
+                doc.as_ref().filter(|_| self.expressions.open),
+                |body, doc| {
+                    body.child(div().w(GAP).flex_none())
+                        .child(expressions::render(self, doc, cx))
+                },
+            );
 
         div()
             .id("workspace")

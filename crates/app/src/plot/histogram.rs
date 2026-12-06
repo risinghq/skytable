@@ -95,7 +95,7 @@ pub fn paint(doc: &Entity<Document>, area: Bounds<Pixels>, window: &mut Window, 
 
     if let Some(histogram) = &drawn.histogram {
         let forms = text::missing_rows(
-            histogram.missing(),
+            histogram.missing().saturating_sub(drawn.values.hidden),
             drawn.selecting.then(|| histogram.missing_selected()),
         );
         let room = area.right() - caption_end - LEGEND_GAP;
