@@ -8,12 +8,11 @@ use fitsrs::hdu::header::Header;
 use fitsrs::hdu::header::extension::bintable::BinTable;
 use fitsrs::{DataValue, Fits};
 
-use super::form::Form;
+use super::form::{self, Form, SIGN_BIT};
 use super::votable;
-use crate::table::{Column, Data, Precision, Table};
+use crate::table::{Column, Data, Precision, Table, Width};
 
-const UNSIGNED_ZERO: f64 = 9_223_372_036_854_775_808.0;
-const SIGN_BIT: u64 = 1 << 63;
+const UNSIGNED_ZERO: f64 = SIGN_BIT as f64;
 const MAX_INTEGER_ZERO: f64 = 4_294_967_296.0;
 const MAX_FIELDS: usize = 999;
 
@@ -113,6 +112,7 @@ enum Field {
         values: Vec<i64>,
         zero: i64,
         null: Option<i64>,
+        width: Width,
     },
     Unsigned {
         column: Column,
@@ -182,6 +182,7 @@ fn fields(header: &Header<BinTable>) -> Vec<Field> {
                     values: Vec::new(),
                     zero: zero as i64,
                     null,
+                    width: form::width(form.code, zero as i64),
                 };
             }
 
@@ -286,11 +287,12 @@ fn finish(rows: usize, fields: Vec<Field>) -> Result<Table, ReadError> {
                 values,
                 zero,
                 null,
-                ..
+                width,
             } => Column {
                 data: Data::Integer {
                     values,
                     null: null.map(|n| n + zero),
+                    width,
                 },
                 ..column
             },

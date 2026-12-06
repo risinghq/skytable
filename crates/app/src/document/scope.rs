@@ -145,7 +145,7 @@ fn file_scope(table: &Table, count: usize) -> expr::Columns<'_> {
 fn slice(column: &Column) -> expr::Column<'_> {
     match &column.data {
         Data::Real { values, .. } => expr::Column::Real(values),
-        Data::Integer { values, null } => expr::Column::Integer {
+        Data::Integer { values, null, .. } => expr::Column::Integer {
             values,
             null: *null,
         },

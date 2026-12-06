@@ -14,7 +14,7 @@ pub enum Direction {
 pub fn sort(column: &Column, direction: Direction) -> Vec<u32> {
     let mut keys: Vec<(bool, u64, u32)> = match &column.data {
         Data::Real { values, .. } => keyed(values, |&v| v.is_finite().then(|| real_key(v))),
-        Data::Integer { values, null } => keyed(values, |&v| {
+        Data::Integer { values, null, .. } => keyed(values, |&v| {
             (Some(v) != *null).then_some(v as u64 ^ SIGN_BIT)
         }),
         Data::Unsigned { values, null } => keyed(values, |&v| (Some(v) != *null).then_some(v)),

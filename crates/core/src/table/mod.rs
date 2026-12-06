@@ -19,6 +19,31 @@ pub enum Precision {
     Double,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Width {
+    I8,
+    U8,
+    I16,
+    U16,
+    I32,
+    U32,
+    I64,
+}
+
+impl Width {
+    pub fn holds(self, value: i64) -> bool {
+        match self {
+            Width::I8 => i8::try_from(value).is_ok(),
+            Width::U8 => u8::try_from(value).is_ok(),
+            Width::I16 => i16::try_from(value).is_ok(),
+            Width::U16 => u16::try_from(value).is_ok(),
+            Width::I32 => i32::try_from(value).is_ok(),
+            Width::U32 => u32::try_from(value).is_ok(),
+            Width::I64 => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Data {
     Real {
@@ -28,6 +53,7 @@ pub enum Data {
     Integer {
         values: Vec<i64>,
         null: Option<i64>,
+        width: Width,
     },
     Unsigned {
         values: Vec<u64>,
@@ -67,7 +93,7 @@ impl Column {
     pub fn values(&self) -> Cow<'_, [f64]> {
         match &self.data {
             Data::Real { values, .. } => Cow::Borrowed(values),
-            Data::Integer { values, null } => Cow::Owned(as_reals(values, *null)),
+            Data::Integer { values, null, .. } => Cow::Owned(as_reals(values, *null)),
             Data::Unsigned { values, null } => Cow::Owned(as_reals(values, *null)),
         }
     }
@@ -75,7 +101,7 @@ impl Column {
     pub fn is_missing(&self, row: usize) -> bool {
         match &self.data {
             Data::Real { values, .. } => !values[row].is_finite(),
-            Data::Integer { values, null } => Some(values[row]) == *null,
+            Data::Integer { values, null, .. } => Some(values[row]) == *null,
             Data::Unsigned { values, null } => Some(values[row]) == *null,
         }
     }
@@ -101,7 +127,7 @@ impl Column {
 
         match &self.data {
             Data::Real { values, .. } => Stats::of_reals(values, mask),
-            Data::Integer { values, null } => Stats::of_integers(values, *null, mask),
+            Data::Integer { values, null, .. } => Stats::of_integers(values, *null, mask),
             Data::Unsigned { values, null } => Stats::of_integers(values, *null, mask),
         }
     }
