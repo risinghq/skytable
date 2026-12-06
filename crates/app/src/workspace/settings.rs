@@ -134,7 +134,7 @@ pub fn render(
 
     let close = icon_button("close-settings", "×", text::CLOSE_SETTINGS).on_click(cx.listener(
         |this, _, window, cx| {
-            this.settings = false;
+            this.side = None;
             this.close_menu(window, cx);
             cx.notify();
         },

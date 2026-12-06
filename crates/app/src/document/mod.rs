@@ -1,5 +1,6 @@
 mod calculated;
 mod dataset;
+mod export;
 mod filter;
 mod gesture;
 mod histogram;
@@ -18,6 +19,7 @@ use skytable_core::select::Selection;
 use skytable_core::table::{Direction, Stats, sort, visible};
 
 pub use dataset::{Dataset, Loaded, load};
+pub use export::{Export, Format, Outcome, Subset};
 pub use filter::Filter;
 pub use gesture::{Pane, Stroke};
 pub use histogram::{BINS, HistogramPlot};
@@ -103,6 +105,7 @@ pub struct Document {
     pub calculated: Vec<Calculated>,
     pub deriving: bool,
     pub filter: Filter,
+    pub export: Export,
     revision: u64,
     picked: Arc<Selection>,
     order: Option<Arc<Vec<u32>>>,
@@ -142,6 +145,7 @@ impl Document {
             calculated: Vec::new(),
             deriving: false,
             filter: Filter::default(),
+            export: Export::default(),
             revision: 0,
             picked: Arc::default(),
             order: None,

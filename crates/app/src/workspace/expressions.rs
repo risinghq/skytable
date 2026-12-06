@@ -8,14 +8,13 @@ use gpui::{
 };
 use skytable_expr::Type;
 
-use super::Workspace;
 use super::panel::{error, hint, label, panel};
+use super::{Side, Workspace};
 use crate::document::{Calculated, Dataset, Document, Problem};
 use crate::widgets::{ExpressionField, Submit, TextInput, button, checkbox, disabled, icon_button};
 use crate::{text, theme};
 
 pub struct Expressions {
-    pub open: bool,
     filter: Entity<ExpressionField>,
     pub(super) filter_error: Option<String>,
     name: Entity<TextInput>,
@@ -52,7 +51,6 @@ impl Expressions {
         ];
 
         let expressions = Self {
-            open: false,
             filter,
             filter_error: None,
             name,
@@ -70,17 +68,9 @@ impl Expressions {
 }
 
 impl Workspace {
-    pub(super) fn toggle_expressions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.expressions.open = !self.expressions.open;
-        self.settings = false;
-        self.menu = None;
-
-        if self.expressions.open {
-            let focus = self.expressions.filter.read(cx).focus_handle(cx);
-            focus.focus(window, cx);
-        }
-
-        cx.notify();
+    pub(super) fn focus_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.expressions.filter.read(cx).focus_handle(cx);
+        focus.focus(window, cx);
     }
 
     pub(super) fn reset_expressions(&mut self, cx: &mut Context<Self>) {
@@ -289,8 +279,11 @@ pub fn render(
     doc: &Entity<Document>,
     cx: &Context<Workspace>,
 ) -> impl IntoElement {
-    let close = icon_button("close-expressions", "×", text::CLOSE_EXPRESSIONS)
-        .on_click(cx.listener(|this, _, window, cx| this.toggle_expressions(window, cx)));
+    let close = icon_button("close-expressions", "×", text::CLOSE_EXPRESSIONS).on_click(
+        cx.listener(|this, _, window, cx| {
+            this.toggle_side(Side::Expressions, window, cx);
+        }),
+    );
 
     let sections = vec![
         filter_section(workspace, doc, cx),

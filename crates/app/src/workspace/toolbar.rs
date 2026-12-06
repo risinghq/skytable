@@ -4,7 +4,7 @@ use gpui::{
     StatefulInteractiveElement, Styled, div, px,
 };
 
-use super::Workspace;
+use super::{Side, Workspace};
 use crate::document::Document;
 use crate::widgets::{button, checkbox, disabled, tooltip};
 use crate::{text, theme};
@@ -78,47 +78,52 @@ pub fn render(
         disabled(clear, text::NO_ROWS_SELECTED)
     };
 
-    let settings = button("settings", text::PLOT_SETTINGS)
-        .debug_selector(|| "plot-settings".into())
-        .aria_expanded(workspace.settings)
-        .when(workspace.settings, |button| {
-            button
-                .bg(theme::accent_soft())
-                .border_color(theme::accent())
-        })
-        .on_click(cx.listener(|this, _, _, cx| {
-            this.settings = !this.settings;
-            this.expressions.open = false;
-            this.menu = None;
-            cx.notify();
-        }));
+    let side = |id: &'static str, label: &'static str, selector: &'static str, side: Side| {
+        let open = workspace.side == Some(side);
 
-    let expressions = button("expressions", text::EXPRESSIONS)
-        .debug_selector(|| "expressions".into())
-        .aria_expanded(workspace.expressions.open)
-        .when(workspace.expressions.open, |button| {
-            button
-                .bg(theme::accent_soft())
-                .border_color(theme::accent())
-        })
-        .on_click(cx.listener(|this, _, window, cx| this.toggle_expressions(window, cx)));
+        button(id, label)
+            .debug_selector(move || selector.into())
+            .aria_expanded(open)
+            .when(open, |button| {
+                button
+                    .bg(theme::accent_soft())
+                    .border_color(theme::accent())
+            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.toggle_side(side, window, cx);
+            }))
+    };
+
+    let expressions = side(
+        "expressions",
+        text::EXPRESSIONS,
+        "expressions",
+        Side::Expressions,
+    );
+    let settings = side(
+        "settings",
+        text::PLOT_SETTINGS,
+        "plot-settings",
+        Side::Settings,
+    );
+    let export = side("export", text::EXPORT, "export", Side::Export);
+
+    let hint = div()
+        .id("hint")
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .text_right()
+        .text_color(theme::neutral(11))
+        .when(!selecting, |hint| {
+            hint.tooltip(tooltip(text::HINT)).child(text::HINT)
+        });
 
     bar = bar
         .child(name)
-        .child(div().flex_1())
-        .when(!selecting, |bar| {
-            bar.child(
-                div()
-                    .id("hint")
-                    .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_color(theme::neutral(11))
-                    .tooltip(tooltip(text::HINT))
-                    .child(text::HINT),
-            )
-        })
+        .child(hint)
         .child(
             div()
                 .id("status")
@@ -130,7 +135,8 @@ pub fn render(
         .child(only_selected)
         .child(clear)
         .child(expressions)
-        .child(settings);
+        .child(settings)
+        .child(export);
 
     bar
 }

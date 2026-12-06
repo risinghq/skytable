@@ -72,12 +72,16 @@ pub fn paint(doc: &Entity<Document>, area: Bounds<Pixels>, window: &mut Window, 
     }
 
     let x = Axis {
-        rulers: axes::rulers(drawn.view, axes::x_target(area), &drawn.values),
+        rulers: axes::rulers(
+            drawn.view,
+            axes::x_target(area.size.width.into()),
+            &drawn.values,
+        ),
         title: &drawn.values.label,
     };
     let y = Axis {
         rulers: counts
-            .map(|counts| count_rulers(counts, axes::y_target(area)))
+            .map(|counts| count_rulers(counts, axes::y_target(area.size.height.into())))
             .unwrap_or_default(),
         title: if drawn.selecting {
             ""
@@ -143,7 +147,7 @@ fn drawn(doc: &Entity<Document>, cx: &App) -> Option<Drawn> {
     })
 }
 
-fn count_rulers(counts: Counts, target: usize) -> Vec<Ruler> {
+pub(super) fn count_rulers(counts: Counts, target: usize) -> Vec<Ruler> {
     counts
         .ticks(target)
         .into_iter()

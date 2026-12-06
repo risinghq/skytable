@@ -1,3 +1,4 @@
+mod export;
 mod expression;
 
 use std::io::ErrorKind;
@@ -6,6 +7,7 @@ use skytable_core::fits::ReadError;
 use skytable_core::plot::{Axes, Diagram, diagram};
 use skytable_core::table::Table;
 
+pub use export::*;
 pub use expression::*;
 
 const GROUP_SEPARATOR: char = '\u{a0}';
@@ -155,7 +157,7 @@ pub const SELECTION_NAME: &str = "Nombre de la selección";
 pub const SAVE_SELECTION: &str = "Guardar selección";
 pub const SAVE_DISABLED: &str = "Seleccione filas antes de guardar";
 pub const CLEAR_SELECTION: &str = "Limpiar selección";
-pub const ONLY_SELECTED: &str = "Mostrar solo la selección";
+pub const ONLY_SELECTED: &str = "Solo la selección";
 pub const PLOT_SETTINGS: &str = "Ajustes de gráficos";
 pub const CLOSE_SETTINGS: &str = "Cerrar ajustes";
 

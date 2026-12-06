@@ -15,13 +15,11 @@ use std::path::PathBuf;
 use gpui::{
     App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
+use skytable_core::figure;
 
 use workspace::{Escape, FocusNext, FocusPrevious, Open, Quit, Workspace};
 
-const FONTS: [&[u8]; 2] = [
-    include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"),
-    include_bytes!("../assets/fonts/IBMPlexSans-SemiBold.ttf"),
-];
+const FONTS: [&[u8]; 2] = [figure::REGULAR, figure::SEMIBOLD];
 
 fn main() {
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();

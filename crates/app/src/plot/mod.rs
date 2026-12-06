@@ -1,4 +1,5 @@
 mod axes;
+mod figure;
 mod histogram;
 mod scatter;
 
@@ -12,15 +13,18 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Role, ScrollEvent,
     StatefulInteractiveElement, Styled, Window, canvas, div, fill, point, px,
 };
+use skytable_core::figure::INSET;
+
+pub use figure::Sketch;
 
 use crate::document::{Document, Fraction, Pane, Stroke};
 use crate::widgets::{button, icon_button, tooltip};
 use crate::{text, theme, timing};
 
-const LEFT: Pixels = px(56.0);
-const RIGHT: Pixels = px(16.0);
-const TOP: Pixels = px(32.0);
-const BOTTOM: Pixels = px(48.0);
+const LEFT: Pixels = px(INSET.left);
+const RIGHT: Pixels = px(INSET.right);
+const TOP: Pixels = px(INSET.top);
+const BOTTOM: Pixels = px(INSET.bottom);
 
 const ZOOM_STEP: f64 = 1.5;
 const WHEEL_LINE: Pixels = px(20.0);

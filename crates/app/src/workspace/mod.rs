@@ -1,3 +1,4 @@
+mod export;
 mod expressions;
 mod panel;
 mod settings;
@@ -51,6 +52,13 @@ pub fn smallest_window() -> Size<Pixels> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Expressions,
+    Settings,
+    Export,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Divider {
     Sidebar,
     Plots,
@@ -91,8 +99,9 @@ pub struct Workspace {
     loads: u64,
     error: Option<String>,
     sizes: Sizes,
-    settings: bool,
+    side: Option<Side>,
     expressions: expressions::Expressions,
+    export: export::Choices,
     menu: Option<settings::Menu>,
     fields: [FocusHandle; settings::FIELDS],
     name: Entity<TextInput>,
@@ -120,8 +129,9 @@ impl Workspace {
             loads: 0,
             error: None,
             sizes: Sizes::default(),
-            settings: false,
+            side: None,
             expressions,
+            export: export::Choices::default(),
             menu: None,
             fields: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             name,
@@ -278,11 +288,25 @@ impl Workspace {
         }
     }
 
+    fn toggle_side(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {
+        self.side = (self.side != Some(side)).then_some(side);
+        self.menu = None;
+
+        if self.side == Some(Side::Expressions) {
+            self.focus_filter(window, cx);
+        }
+
+        cx.notify();
+    }
+
     fn resize(&mut self, event: &DragMoveEvent<Divider>, cx: &mut Context<Self>) {
         let bounds = event.bounds;
         let at = event.event.position;
-        let side = self.settings || self.expressions.open;
-        let settings = if side { SETTINGS_WIDTH } else { 0.0 } + f32::from(GAP);
+        let side = if self.side.is_some() {
+            SETTINGS_WIDTH
+        } else {
+            0.0
+        } + f32::from(GAP);
 
         match *event.drag(cx) {
             Divider::Sidebar => {
@@ -296,7 +320,7 @@ impl Workspace {
             }
             Divider::Columns => {
                 let (least, most) = COLUMNS_WIDTHS;
-                let width = f32::from(bounds.right() - at.x - GAP) - settings;
+                let width = f32::from(bounds.right() - at.x - GAP) - side;
                 self.sizes.columns = width.clamp(least, most);
             }
         }
@@ -440,17 +464,15 @@ impl Render for Workspace {
             .child(sidebar::render(self, doc.as_ref(), cx))
             .child(divider(Divider::Sidebar))
             .child(main)
-            .when_some(doc.as_ref().filter(|_| self.settings), |body, doc| {
-                body.child(div().w(GAP).flex_none())
-                    .child(settings::render(self, doc, cx))
-            })
-            .when_some(
-                doc.as_ref().filter(|_| self.expressions.open),
-                |body, doc| {
-                    body.child(div().w(GAP).flex_none())
-                        .child(expressions::render(self, doc, cx))
-                },
-            );
+            .when_some(doc.as_ref().zip(self.side), |body, (doc, side)| {
+                let panel = match side {
+                    Side::Expressions => expressions::render(self, doc, cx).into_any_element(),
+                    Side::Settings => settings::render(self, doc, cx).into_any_element(),
+                    Side::Export => export::render(self, doc, cx).into_any_element(),
+                };
+
+                body.child(div().w(GAP).flex_none()).child(panel)
+            });
 
         div()
             .id("workspace")

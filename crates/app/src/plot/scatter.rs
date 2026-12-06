@@ -39,11 +39,11 @@ pub fn paint(
 
     if let Some(series) = &series {
         let x = Axis {
-            rulers: axes::rulers(view.x, axes::x_target(area), &series.x),
+            rulers: axes::rulers(view.x, axes::x_target(area.size.width.into()), &series.x),
             title: &series.x.label,
         };
         let y = Axis {
-            rulers: axes::rulers(view.y, axes::y_target(area), &series.y),
+            rulers: axes::rulers(view.y, axes::y_target(area.size.height.into()), &series.y),
             title: &series.y.label,
         };
 

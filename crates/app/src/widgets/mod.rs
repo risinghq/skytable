@@ -70,36 +70,60 @@ pub fn checkbox(
     label: impl Into<SharedString>,
     checked: bool,
 ) -> Stateful<Div> {
-    let label = label.into();
+    let mark = mark(checked)
+        .rounded(px(4.0))
+        .text_size(theme::TEXT_SMALL)
+        .text_color(theme::on_accent())
+        .when(checked, |mark| mark.child("✓"));
+
+    choice(id, Role::CheckBox, label.into(), checked, mark)
+}
+
+pub fn radio(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    checked: bool,
+) -> Stateful<Div> {
+    let mark = mark(checked).rounded_full().when(checked, |mark| {
+        mark.child(div().size(px(6.0)).rounded_full().bg(theme::on_accent()))
+    });
+
+    choice(id, Role::RadioButton, label.into(), checked, mark)
+}
+
+fn mark(checked: bool) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(16.0))
+        .border_1()
+        .map(|mark| {
+            if checked {
+                mark.bg(theme::accent()).border_color(theme::accent())
+            } else {
+                mark.bg(theme::neutral(1)).border_color(theme::neutral(8))
+            }
+        })
+}
+
+fn choice(
+    id: impl Into<ElementId>,
+    role: Role,
+    label: SharedString,
+    checked: bool,
+    mark: Div,
+) -> Stateful<Div> {
     let toggled = if checked {
         Toggled::True
     } else {
         Toggled::False
     };
 
-    let mark = div()
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(16.0))
-        .rounded(px(4.0))
-        .border_1()
-        .text_size(theme::TEXT_SMALL)
-        .map(|mark| {
-            if checked {
-                mark.bg(theme::accent())
-                    .border_color(theme::accent())
-                    .text_color(theme::on_accent())
-                    .child("✓")
-            } else {
-                mark.bg(theme::neutral(1)).border_color(theme::neutral(8))
-            }
-        });
-
     div()
         .id(id)
-        .role(Role::CheckBox)
+        .role(role)
         .aria_label(label.clone())
         .aria_toggled(toggled)
         .focusable()

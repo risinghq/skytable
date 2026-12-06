@@ -29,12 +29,12 @@ pub struct Axis<'a> {
     pub title: &'a str,
 }
 
-pub fn x_target(area: Bounds<Pixels>) -> usize {
-    (f32::from(area.size.width) / X_SPACING).max(2.0) as usize
+pub fn x_target(width: f32) -> usize {
+    (width / X_SPACING).max(2.0) as usize
 }
 
-pub fn y_target(area: Bounds<Pixels>) -> usize {
-    (f32::from(area.size.height) / Y_SPACING).max(2.0) as usize
+pub fn y_target(height: f32) -> usize {
+    (height / Y_SPACING).max(2.0) as usize
 }
 
 pub fn rulers(scale: Scale, target: usize, axis: &Values) -> Vec<Ruler> {
