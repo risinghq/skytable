@@ -1,3 +1,5 @@
+mod archive;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -6,6 +8,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px,
 };
+use skytable_archive::Client;
 use skytable_core::select::{Interval, Selection};
 use skytable_core::table::Direction;
 use skytable_core::{fits, sample};
@@ -35,10 +38,19 @@ fn open_samples(cx: &mut TestAppContext, count: usize) -> Opened {
 }
 
 fn open_files(cx: &mut TestAppContext, files: Vec<(tempfile::TempDir, PathBuf)>) -> Opened {
+    launch(cx, files, Client::gaia())
+}
+
+fn launch(
+    cx: &mut TestAppContext,
+    files: Vec<(tempfile::TempDir, PathBuf)>,
+    client: Client,
+) -> Opened {
     let (folders, paths): (Vec<_>, Vec<_>) = files.into_iter().unzip();
 
     cx.update(crate::bind_keys);
-    let (workspace, cx) = cx.add_window_view(|window, cx| Workspace::new(paths, window, cx));
+    let (workspace, cx) =
+        cx.add_window_view(|window, cx| Workspace::new(paths, client, window, cx));
     let mut cx = cx.clone();
     settle(&mut cx);
 
@@ -621,7 +633,7 @@ fn the_smallest_window_holds_every_pane(cx: &mut TestAppContext) {
 
     let window = Bounds::new(point(px(0.0), px(0.0)), smallest);
     let toolbar = bounds(&mut opened, "toolbar");
-    for button in ["plot-settings", "export"] {
+    for button in ["archive", "plot-settings", "export"] {
         let button_bounds = bounds(&mut opened, button);
         assert!(
             toolbar.contains(&button_bounds.origin) && button_bounds.right() <= toolbar.right(),
