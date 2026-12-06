@@ -1,6 +1,7 @@
 use skytable_core::fits;
-use skytable_core::plot::{Axes, Axis, Scale, View, defaults, period};
+use skytable_core::plot::{Axes, Axis, Counts, Histogram, Scale, View, defaults, period};
 use skytable_core::sample::{self, SampleColumn, Values};
+use skytable_core::select::Selection;
 use skytable_core::table::Table;
 
 fn table(columns: &[SampleColumn]) -> Table {
@@ -172,4 +173,106 @@ fn fits_a_scale_to_finite_values() {
     for (name, values, want) in cases {
         assert_eq!(Scale::fit(&values), want, "{name}");
     }
+}
+
+#[test]
+fn bins_a_column_and_its_selection() {
+    let values = [0.0, 0.5, 1.0, 1.5, 2.0, f64::NAN, 5.0, -1.0, f64::INFINITY];
+    let picked = Selection::from_rows(values.len(), [1, 3, 5]);
+    let none = Selection::default();
+
+    let cases = [
+        (
+            "two bins over the data",
+            0.0,
+            2.0,
+            &picked,
+            [2, 3],
+            [1, 1],
+            1,
+        ),
+        (
+            "a reversed span bins the same",
+            2.0,
+            0.0,
+            &picked,
+            [2, 3],
+            [1, 1],
+            1,
+        ),
+        (
+            "values outside the span are left out",
+            0.25,
+            2.25,
+            &picked,
+            [2, 2],
+            [1, 1],
+            1,
+        ),
+        ("no selection", 0.0, 2.0, &none, [2, 3], [0, 0], 0),
+    ];
+
+    for (name, from, to, selection, all, selected, missing_selected) in cases {
+        let histogram = Histogram::new(&values, from, to, 2, selection);
+
+        assert_eq!(histogram.all(), all, "{name}: all");
+        assert_eq!(histogram.selected(), selected, "{name}: selected");
+        assert_eq!(histogram.missing(), 2, "{name}: missing");
+        assert_eq!(
+            histogram.missing_selected(),
+            missing_selected,
+            "{name}: missing among the selected"
+        );
+        assert_eq!(
+            (histogram.edge(0), histogram.edge(2)),
+            (from.min(to), from.max(to)),
+            "{name}: edges"
+        );
+    }
+}
+
+#[test]
+fn scales_counts_linearly_or_by_decade() {
+    let cases = [
+        (
+            "linear",
+            Counts::new(100, false),
+            vec![0.0, 20.0, 40.0, 60.0, 80.0, 100.0],
+        ),
+        (
+            "linear, whole rows only",
+            Counts::new(1, false),
+            vec![0.0, 1.0],
+        ),
+        (
+            "logarithmic",
+            Counts::new(1000, true),
+            vec![1.0, 10.0, 100.0, 1000.0],
+        ),
+        (
+            "logarithmic within one decade",
+            Counts::new(3, true),
+            vec![1.0, 2.0],
+        ),
+    ];
+
+    for (name, counts, want) in cases {
+        assert_eq!(counts.ticks(5), want, "{name}: ticks");
+        assert_eq!(
+            counts.height(0.0),
+            0.0,
+            "{name}: an empty bin has no height"
+        );
+
+        let heights: Vec<f64> = want.iter().map(|&count| counts.height(count)).collect();
+        assert!(
+            heights.windows(2).all(|pair| pair[0] < pair[1]) && heights.iter().all(|&h| h < 1.0),
+            "{name}: taller bins reach higher and stay inside the axis, {heights:?}"
+        );
+    }
+
+    assert!(
+        Counts::new(1000, true).height(1.0) > 0.0,
+        "a single row stays visible on a log axis"
+    );
 }
