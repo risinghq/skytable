@@ -232,6 +232,36 @@ fn bins_a_column_and_its_selection() {
 }
 
 #[test]
+fn bins_extreme_finite_values() {
+    let values = [f64::MIN, f64::MIN / 4.0, 0.0, f64::MAX / 4.0, f64::MAX];
+    let span = Scale::fit(&values);
+
+    assert_eq!(span, Scale::new(f64::MIN, f64::MAX), "the fit stays finite");
+    assert_eq!(span.fraction(0.0), 0.5, "fraction across the span");
+    assert_eq!(span.value(1.0), f64::MAX, "value at the far end");
+    assert_eq!(
+        span.zoomed(0.5, 0.5),
+        span,
+        "zooming out stops at the finite ends"
+    );
+    assert_eq!(
+        span.panned(0.25),
+        Scale::new(f64::MIN, f64::MAX / 2.0),
+        "a pan stops at the finite ends"
+    );
+
+    let histogram = Histogram::new(&values, span.start, span.end, 2, &Selection::default());
+
+    assert_eq!(histogram.all(), [2, 3], "every finite value is counted");
+    assert_eq!(histogram.missing(), 0);
+    assert_eq!(
+        (histogram.edge(0), histogram.edge(1), histogram.edge(2)),
+        (f64::MIN, 0.0, f64::MAX),
+        "edges"
+    );
+}
+
+#[test]
 fn scales_counts_linearly_or_by_decade() {
     let cases = [
         (
@@ -274,5 +304,25 @@ fn scales_counts_linearly_or_by_decade() {
     assert!(
         Counts::new(1000, true).height(1.0) > 0.0,
         "a single row stays visible on a log axis"
+    );
+}
+
+#[test]
+fn bins_subnormal_values() {
+    let tiny = f64::from_bits(1);
+    let values = [-tiny, tiny];
+    let span = Scale::fit(&values);
+
+    assert!(
+        span.fraction(tiny) > 0.5,
+        "a subnormal span keeps its width"
+    );
+
+    let histogram = Histogram::new(&values, span.start, span.end, 2, &Selection::default());
+
+    assert_eq!(histogram.all(), [1, 1], "both subnormal values are counted");
+    assert!(
+        histogram.edge(0) < histogram.edge(1) && histogram.edge(1) < histogram.edge(2),
+        "the bin edges are distinct"
     );
 }
