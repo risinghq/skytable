@@ -1,0 +1,13 @@
+[package]
+name = "skytable-expr"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rayon = "1.12.0"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+rand = { version = "0.10.4", default-features = false, features = ["std", "std_rng"] }

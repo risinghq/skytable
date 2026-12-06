@@ -27,5 +27,8 @@ description = "Run the lint and test tasks"
 run = [{ task = "lint" }, { task = "test" }]
 
 [tasks.bench]
-description = "Time loading, statistics, plots, a lasso and sorting at 50,000 and 1,000,000 rows"
-run = "cargo run --locked --release -p skytable-core --features sample --example bench"
+description = "Time loading, statistics, plots, a lasso and sorting, then two expressions"
+run = [
+  "cargo run --locked --release -p skytable-core --features sample --example bench",
+  "cargo run --locked --release -p skytable-expr --example evaluate",
+]
