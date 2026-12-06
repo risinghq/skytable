@@ -1,5 +1,6 @@
 use rayon::prelude::*;
 
+use super::Scale;
 use crate::select::Selection;
 
 const CHUNK: usize = 1 << 15;
@@ -49,12 +50,8 @@ impl Histogram {
     pub fn new(values: &[f64], from: f64, to: f64, bins: usize, selection: &Selection) -> Self {
         let bins = bins.max(1);
         let (low, high) = (from.min(to), from.max(to));
-        let width = high - low;
-        let per_unit = if width > 0.0 && width.is_finite() {
-            bins as f64 / width
-        } else {
-            0.0
-        };
+        let span = Scale::new(low, high);
+        let counted = low < high && low.is_finite() && high.is_finite();
         let mask = selection.mask();
 
         let tally = values
@@ -73,11 +70,11 @@ impl Histogram {
                         continue;
                     }
 
-                    if per_unit == 0.0 || value < low || value > high {
+                    if !counted || value < low || value > high {
                         continue;
                     }
 
-                    let bin = (((value - low) * per_unit) as usize).min(bins - 1);
+                    let bin = ((span.fraction(value) * bins as f64) as usize).min(bins - 1);
                     tally.all[bin] += 1;
                     tally.selected[bin] += u32::from(chosen);
                 }
@@ -101,7 +98,7 @@ impl Histogram {
     }
 
     pub fn edge(&self, index: usize) -> f64 {
-        self.low + (self.high - self.low) * index as f64 / self.bins() as f64
+        Scale::new(self.low, self.high).value(index as f64 / self.bins() as f64)
     }
 
     pub fn all(&self) -> &[u32] {
