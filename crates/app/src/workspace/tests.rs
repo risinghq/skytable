@@ -7,11 +7,12 @@ use gpui::{
     TestAppContext, VisualTestContext, point, px,
 };
 use skytable_core::sample;
-use skytable_core::select::Selection;
+use skytable_core::select::{Interval, Selection};
 use skytable_core::table::Direction;
 
 use super::Workspace;
-use crate::document::{Document, Which};
+use crate::document::{Document, Pane, Which};
+use crate::plot;
 
 const ROWS: usize = 5_000;
 
@@ -171,6 +172,58 @@ fn a_lasso_selects_rows_and_scrolls_the_table_to_them(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_range_dragged_on_the_histogram_selects_its_rows(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let area = plot::inset(bounds(&mut opened, "drawing-histogram"));
+    let at = |fx: f32| {
+        point(
+            area.left() + area.size.width * fx,
+            area.top() + area.size.height * 0.5,
+        )
+    };
+    let (from, to) = (at(0.65), at(0.35));
+
+    let gesture = [down(from), drag(at(0.5)), drag(to), up(to)];
+    opened.cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        for event in gesture {
+            window.dispatch_event(event, cx);
+        }
+    });
+    settle(&mut opened.cx);
+
+    let doc = document(&mut opened);
+    doc.read_with(&opened.cx, |document, _| {
+        let histogram = document.histogram.as_ref().expect("a histogram");
+        let values = histogram.values.as_ref().expect("binned values");
+        let value = |at| histogram.view.value(plot::fraction(area, at).0);
+        let want = Interval::new(value(from), value(to))
+            .expect("a range with width")
+            .select(&values.values);
+
+        let shown = document
+            .rows
+            .get(document.position.top as usize)
+            .expect("a row at the top of the table");
+
+        assert!(want.count() > 0, "the range holds rows");
+        assert_eq!(
+            document.selection.as_ref(),
+            &want,
+            "the selection is the rows inside the dragged range"
+        );
+        assert!(
+            histogram.range.is_none(),
+            "no range stays pending after the mouse is released"
+        );
+        assert!(
+            document.selection.contains(shown),
+            "the table scrolled to a selected row"
+        );
+    });
+}
+
+#[gpui::test]
 fn table_rows_select_and_a_saved_selection_comes_back(cx: &mut TestAppContext) {
     let mut opened = open(cx);
     let grid = bounds(&mut opened, "grid");
@@ -247,32 +300,52 @@ fn a_column_header_sorts_the_rows(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_wheel_zooms_a_plot_and_full_view_restores_it(cx: &mut TestAppContext) {
-    let mut opened = open(cx);
-    let plot = bounds(&mut opened, "plot-1");
-    let doc = document(&mut opened);
-    let view = |opened: &mut Opened| {
-        doc.read_with(&opened.cx, |document, _| {
-            let plot = &document.plots[1];
-            (plot.view, plot.full().expect("the plot has data"))
-        })
-    };
+    let cases = [
+        ("a scatter plot", "plot-1", "full-view-1", Pane::Plot(1)),
+        (
+            "the histogram",
+            "histogram",
+            "full-view-histogram",
+            Pane::Histogram,
+        ),
+    ];
 
-    opened.cx.simulate_event(ScrollEvent {
-        position: plot.center(),
-        delta: ScrollDelta::Lines(point(0.0, 3.0)),
-        ..Default::default()
-    });
-    settle(&mut opened.cx);
-    let (zoomed, full) = view(&mut opened);
-    assert!(
-        zoomed.x.high() - zoomed.x.low() < full.x.high() - full.x.low(),
-        "the wheel narrows the view"
-    );
+    for (name, pane_selector, full_selector, pane) in cases {
+        let mut opened = open(cx);
+        let pane_bounds = bounds(&mut opened, pane_selector);
+        let doc = document(&mut opened);
+        let span = |opened: &mut Opened| {
+            doc.read_with(&opened.cx, |document, _| match pane {
+                Pane::Plot(index) => {
+                    let plot = &document.plots[index];
+                    let full = plot.full().expect("the plot has data");
+                    (plot.view.x, full.x, plot.view == full)
+                }
+                Pane::Histogram => {
+                    let histogram = document.histogram.as_ref().expect("a histogram");
+                    let full = histogram.full().expect("the histogram has data");
+                    (histogram.view, full, histogram.view == full)
+                }
+            })
+        };
 
-    let button = bounds(&mut opened, "full-view-1");
-    click(&mut opened, button.center(), Modifiers::none());
-    let (restored, full) = view(&mut opened);
-    assert_eq!(restored, full, "full view shows every row again");
+        opened.cx.simulate_event(ScrollEvent {
+            position: pane_bounds.center(),
+            delta: ScrollDelta::Lines(point(0.0, 3.0)),
+            ..Default::default()
+        });
+        settle(&mut opened.cx);
+        let (zoomed, full, _) = span(&mut opened);
+        assert!(
+            zoomed.high() - zoomed.low() < full.high() - full.low(),
+            "{name}: the wheel narrows the view"
+        );
+
+        let button = bounds(&mut opened, full_selector);
+        click(&mut opened, button.center(), Modifiers::none());
+        let (_, _, restored) = span(&mut opened);
+        assert!(restored, "{name}: full view shows every row again");
+    }
 }
 
 #[gpui::test]
@@ -471,6 +544,7 @@ fn the_smallest_window_holds_every_pane(cx: &mut TestAppContext) {
         "sidebar",
         "plot-0",
         "plot-1",
+        "histogram",
         "grid",
         "columns-pane",
         "settings-panel",
