@@ -1,10 +1,10 @@
 # skytable
 
 skytable is a desktop app for exploring star tables, such as Gaia query results.
-It opens FITS binary tables and shows each one in a single window: the rows, the
-statistics of every column, two linked density plots and a histogram. It saves a
-table, or the rows you picked, as FITS or CSV, and a plot as a PNG image. Its
-interface is in Spanish.
+It opens FITS binary tables, or queries the ESA Gaia archive, and shows each
+table in a single window: the rows, the statistics of every column, two linked
+density plots and a histogram. It saves a table, or the rows you picked, as FITS
+or CSV, and a plot as a PNG image. Its interface is in Spanish.
 
 ## Install
 
@@ -31,7 +31,9 @@ target/release/skytable gaia.fits
 
 Without a file name, the window opens empty. **Abrir archivo…** or Ctrl+O opens
 a file dialog. On Linux, the dialogs to open and to export a file need an XDG
-desktop portal, such as `xdg-desktop-portal-gtk`.
+desktop portal, such as `xdg-desktop-portal-gtk`. **Archivo**, or **Consultar el
+archivo de Gaia** in the empty window, opens the Gaia query panel, which needs
+network access.
 
 ## Test
 
@@ -44,9 +46,10 @@ mise run check
 - Reads a FITS binary table. Takes column names and units from the header, and
   reads TSCAL, TZERO and TNULL. Text, logical, complex and array columns are
   skipped.
-- Warns when a Gaia result was cut off at the archive's row limit
-  (`QUERY_STATUS` is `OVERFLOW`), because the sky shape of a truncated result is
-  not representative.
+- Warns when a Gaia result was cut off at the archive's row limit, because the
+  sky shape of a truncated result is not representative. A file says so with
+  `QUERY_STATUS` set to `OVERFLOW`. A query from the window counts as truncated
+  when it returns exactly its row limit.
 - Lists the open tables and the saved selections in a sidebar. The sidebar, the
   plots, the table and the column list sit in panes you resize by dragging the
   lines between them.
@@ -59,16 +62,15 @@ mise run check
   selected rows.
 - Draws a colour-magnitude diagram (`bp_rp` against `phot_g_mean_mag`) and a sky
   plot (`ra`, `dec`) when the table has those columns. Otherwise it picks two
-  pairs of numeric columns that vary. **Ajustes de gráficos** chooses the column
-  of each axis, with the mouse or with Enter and the arrow keys, and inverts an
-  axis.
+  pairs of numeric columns that vary. **Gráficos** chooses the column of each
+  axis, with the mouse or with Enter and the arrow keys, and inverts an axis.
 - Shades each plot by point density on a logarithmic scale, so dense regions
   keep their structure and a single point stays visible.
 - Draws a histogram of one numeric column, by default the magnitude of the first
-  plot. **Ajustes de gráficos** chooses its column and its number of bins, and
-  shows the counts on a logarithmic axis. Rows without a value are left out and
-  counted above the bars. With a selection, the selected rows of each bin are
-  drawn over all its rows.
+  plot. **Gráficos** chooses its column and its number of bins, and shows the
+  counts on a logarithmic axis. Rows without a value are left out and counted
+  above the bars. With a selection, the selected rows of each bin are drawn over
+  all its rows.
 - Zooms each plot and the histogram with the mouse wheel or the − and + buttons,
   and pans them by dragging with the right or middle button. The histogram zooms
   and pans along its values, bins the rows in view, and fits its count axis to
@@ -126,10 +128,19 @@ mise run check
 - Writes every export in the background. The file appears only once it is
   complete, so a failed export leaves an existing file as it was, and the panel
   says in Spanish why it failed.
-- Runs an ADQL query on the ESA Gaia archive and saves the result as a FITS
-  table, through the `skytable-archive` crate. The window does not offer queries
-  yet. [Development](docs/development.md) shows how to run one from the command
-  line.
+- Runs an ADQL query on the ESA Gaia archive under **Archivo**, and opens the
+  result as a new table, like a file. **Usar el ejemplo de las Pléyades** fills
+  in a cone search of Gaia DR3: the stars brighter than G = 15 within 0.5° of
+  the Pleiades. **Límite de filas** caps the rows the archive returns, 2000 by
+  default. **Ejecutar consulta** or Ctrl+Enter (Cmd+Enter on macOS) sends the
+  query, the panel shows the job's phase, and **Cancelar** stops it. Each result
+  is named after its query's number, such as `gaia-1.fits`, and stays in memory
+  until **Exportar** writes it to a file.
+- Shows the archive's own message when it rejects a query, says in Spanish when
+  the archive cannot be reached, and warns when a result holds exactly its row
+  limit. A failed or cancelled query opens no table. The panel keeps the last
+  query and limit until the app closes. Queries are anonymous: each request
+  names the client as `skytable` and its version, and carries no personal data.
 - Joins two tables by sky position, through the `skytable-xmatch` crate. For
   each row of the first table it finds the nearest row of the second within a
   radius in arcseconds, or every row within it, or it lists the rows with no

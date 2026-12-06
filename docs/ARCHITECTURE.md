@@ -14,8 +14,8 @@ skytable is a Cargo workspace of five crates:
   with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui),
   pinned to one zed revision in [its manifest](../crates/app/Cargo.toml).
 - [`skytable-archive`](../crates/archive) runs ADQL queries on the ESA Gaia
-  archive and saves each result as a FITS file. It has no UI dependency, and the
-  app does not call it.
+  archive and saves each result as a FITS file. It has no UI dependency. The
+  app's archive panel calls it.
 - [`skytable-xmatch`](../crates/xmatch) matches the rows of two core tables by
   sky position and joins them into a new table. It has no UI dependency, and the
   app does not call it.
@@ -119,13 +119,14 @@ flowchart LR
 Every pass over all rows runs on GPUI's background executor: loading, building a
 series or the histogram's values, rasters, histogram bins, the lasso and range
 tests, selection statistics, sorting, listing the shown rows, evaluating
-calculated columns and the filter. The UI thread starts the job and stores its
-result. Each kind of job carries a request counter, and a result that a newer
-request has replaced is dropped. The row order and the list of shown rows have
-separate counters, so a new list does not cancel a sort that is still running. A
-series records its two columns. When a plot is set back to the columns whose
-series is still building, it waits for that build. Replaced images go to a
-retired list that the workspace frees on its next frame.
+calculated columns and the filter. Each request of a Gaia query runs there too.
+The UI thread starts the job and stores its result. Each kind of job carries a
+request counter, and a result that a newer request has replaced is dropped. The
+row order and the list of shown rows have separate counters, so a new list does
+not cancel a sort that is still running. A series records its two columns. When
+a plot is set back to the columns whose series is still building, it waits for
+that build. Replaced images go to a retired list that the workspace frees on its
+next frame.
 
 ## The table
 
@@ -177,25 +178,31 @@ start. Saved selections are shared masks held in the document.
 ## Interface
 
 [`widgets`](../crates/app/src/widgets/mod.rs) holds the buttons, checkboxes,
-tooltips, the [text input](../crates/app/src/widgets/input.rs) and the
+tooltips, the [text input](../crates/app/src/widgets/input/mod.rs) and the
 [expression field](../crates/app/src/widgets/completion.rs) that the workspace
 builds on. The text input scrolls its text to keep the caret in view, and an
-error turns its border red and underlines the part of the text at fault. The
-expression field wraps a text input. From the word at the caret, or an open
-quoted name, it lists up to eight matching columns, prefix matches first. Its
-key bindings apply only in the `Completion > TextInput` context, and give the
-key back to the input when the list is closed.
-[`workspace`](../crates/app/src/workspace) splits the window into its
-[toolbar](../crates/app/src/workspace/toolbar.rs),
+error turns its border red and underlines the part of the text at fault. A
+single-line input submits on Enter. A multi-line input shows a fixed number of
+rows, wraps its text at the input's width and scrolls with the wheel. Enter adds
+a line, the arrow keys move between lines, and Ctrl+Enter (Cmd+Enter on macOS)
+submits. [`layout.rs`](../crates/app/src/widgets/input/layout.rs) maps text
+positions to points on the wrapped lines and back. The expression field wraps a
+text input. From the word at the caret, or an open quoted name, it lists up to
+eight matching columns, prefix matches first. Its key bindings apply only in the
+`Completion > TextInput` context, and give the key back to the input when the
+list is closed. [`workspace`](../crates/app/src/workspace) splits the window
+into its [toolbar](../crates/app/src/workspace/toolbar.rs),
 [sidebar](../crates/app/src/workspace/sidebar.rs), and one side panel at a time:
 the [expressions panel](../crates/app/src/workspace/expressions.rs), the
-[settings panel](../crates/app/src/workspace/settings.rs) or the
-[export panel](../crates/app/src/workspace/export.rs). The panels share the
-frame in [`panel.rs`](../crates/app/src/workspace/panel.rs). Every control sets
-an accessible role and a label. Each pane has a minimum size, and the panes
-shrink to it when the window narrows. GPUI takes a window's minimum size only
-when it opens the window, so the minimum is the largest layout: every pane at
-its minimum, the settings panel open and both notices shown. Notices and the
+[settings panel](../crates/app/src/workspace/settings.rs), the
+[export panel](../crates/app/src/workspace/export.rs) or the
+[archive panel](../crates/app/src/workspace/archive/mod.rs). The archive panel
+opens without a table; the others need one. The panels share the frame in
+[`panel.rs`](../crates/app/src/workspace/panel.rs). Every control sets an
+accessible role and a label. Each pane has a minimum size, and the panes shrink
+to it when the window narrows. GPUI takes a window's minimum size only when it
+opens the window, so the minimum is the largest layout: every pane at its
+minimum, the settings panel open and both notices shown. Notices and the
 toolbar's text keep to one line, cut with an ellipsis, with the full text in a
 tooltip. The column list of an axis or of the histogram is a list box: the
 arrow, Home and End keys move through it, Enter chooses, and Escape closes it
@@ -440,10 +447,12 @@ step is also public:
    `LANG=ADQL`, `RESPONSEFORMAT=fits`, `MAXREC` set to the query's row limit,
    and `PHASE=RUN`. The archive answers 303 with the job's URL in `Location`,
    which becomes a [`Job`](../crates/archive/src/uws/job.rs).
-2. `wait` reads the job's `phase` while it is `QUEUED`, `EXECUTING` or
-   `SUSPENDED`, the phases from which the archive moves the job on by itself. It
-   pauses 250 ms after the first read and doubles the pause up to 4 s. Any other
-   phase ends the wait.
+2. `poll` reads the job's `phase` once. It returns `QUEUED`, `EXECUTING`,
+   `SUSPENDED`, the phases from which the archive moves the job on by itself,
+   and `COMPLETED`. Any other phase becomes an `Error`. `wait` polls until
+   `COMPLETED`, with the pauses of a
+   [`Backoff`](../crates/archive/src/client/backoff.rs): 250 ms after the first
+   read, doubling up to 4 s.
 3. `download` streams `results/result` in 64 KiB blocks into a temporary file in
    the target's directory. It reads the row count from the first binary table
    header with `fitsrs`, then renames the file onto the target path
@@ -482,10 +491,11 @@ app can word it in Spanish:
 - `Io`: the result could not be written.
 
 The tests in [`tests/client.rs`](../crates/archive/tests/client.rs) drive the
-client against a local [fake archive](../crates/archive/tests/fake/mod.rs). It
+client against a local [fake archive](../crates/archive/src/fake/mod.rs). It
 replays responses recorded from the Gaia archive, kept in
-[`tests/fixtures`](../crates/archive/tests/fixtures), so the tests need no
-network.
+[`src/fake/fixtures`](../crates/archive/src/fake/fixtures), so the tests need no
+network. The crate's `fake` feature exports it, and the app's tests use it to
+drive the archive panel.
 
 ## Crossmatching tables
 
@@ -561,3 +571,44 @@ against a brute-force search over every pair of 2,000 random rows, some without
 a position, clustered across right ascension 0°, at both poles and at one other
 place. It runs at radii of 0.15″, 3″ and 40″, the first below the grid's
 smallest cell, and expects the same pairs and separations, bit for bit.
+
+## The archive panel
+
+```mermaid
+flowchart LR
+    panel[Archive panel] --> query[Query]
+    query --> submit[Client::submit]
+    submit --> poll[Client::poll]
+    poll -->|QUEUED, EXECUTING, SUSPENDED| timer[Backoff timer]
+    timer --> poll
+    poll -->|COMPLETED| download[Client::download]
+    download --> folder[temporary folder]
+    folder --> load[document::load]
+    load --> document[Document]
+    document --> sidebar[Sidebar]
+```
+
+1. The [panel](../crates/app/src/workspace/archive/mod.rs) checks its two fields
+   when the query is run: the ADQL text must not be empty, and the row limit
+   must be a whole number above zero. A field that fails shows its error above
+   its input, and nothing is sent.
+2. [`query::fetch`](../crates/app/src/workspace/archive/query.rs) runs on the UI
+   thread as an async task. Each request runs on the background executor, and
+   the pause between two reads of the phase is an executor timer, so a test can
+   advance it. After each read the panel shows the phase.
+3. The result downloads into a temporary folder and loads through
+   `document::load`, the same path as a file. It is passed `truncated` from the
+   client's `Fetched`, because the archive's FITS result has no `QUERY_STATUS`.
+   The folder is removed once the table is in memory.
+4. Once the archive has accepted a job, the panel deletes it whether the query
+   succeeded, failed or was cancelled. The delete runs on the background
+   executor, and its outcome is ignored.
+
+Each query gets the next number of the session, which also names its table.
+**Cancelar** sets the query's `Cancel` flag and clears the running query at
+once, so a result that arrives later is dropped by its number. The task stops at
+its next check: before a phase read, or inside the download.
+[`text/archive.rs`](../crates/app/src/text/archive.rs) words each `Error` in
+Spanish. A `Query` error shows the archive's own message. The query and the row
+limit are the text of the panel's two inputs, which live in the workspace and
+are not saved, so they last until the app closes.
