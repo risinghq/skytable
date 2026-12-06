@@ -63,6 +63,7 @@ takes:
   selected rows;
 - evaluating calculated columns with their statistics;
 - evaluating the filter, and the statistics of the rows that pass;
+- crossmatching and joining two tables under **Cruce**;
 - the time a lasso or range release takes on the UI thread;
 - the time from a load, a sort, a scroll, a lasso, a range or a filter to the
   start of the frame that shows it;

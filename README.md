@@ -3,8 +3,9 @@
 skytable is a desktop app for exploring star tables, such as Gaia query results.
 It opens FITS binary tables, or queries the ESA Gaia archive, and shows each
 table in a single window: the rows, the statistics of every column, two linked
-density plots and a histogram. It saves a table, or the rows you picked, as FITS
-or CSV, and a plot as a PNG image. Its interface is in Spanish.
+density plots and a histogram. It crossmatches two open tables by sky position
+into a new table. It saves a table, or the rows you picked, as FITS or CSV, and
+a plot as a PNG image. Its interface is in Spanish.
 
 ## Install
 
@@ -141,11 +142,23 @@ mise run check
   limit. A failed or cancelled query opens no table. The panel keeps the last
   query and limit until the app closes. Queries are anonymous: each request
   names the client as `skytable` and its version, and carries no personal data.
-- Joins two tables by sky position, through the `skytable-xmatch` crate. For
-  each row of the first table it finds the nearest row of the second within a
-  radius in arcseconds, or every row within it, or it lists the rows with no
-  match. The joined table holds both tables' columns and the separation of each
-  pair. The window does not offer crossmatches yet.
+- Crossmatches two open tables by sky position under **Cruce**. You pick table A
+  and table B, the longitude and latitude column of each in degrees (`ra` and
+  `dec`, or another known pair, are chosen for you), and a radius in arcseconds,
+  1.0 by default. **Mejor coincidencia por fila de A** joins each row of A to
+  the nearest row of B within the radius, **Todos los pares** joins it to every
+  row of B within the radius, and **Filas de A sin coincidencia** keeps the rows
+  of A that have none. The joined table holds A's columns, then B's columns
+  named with a prefix (`b_ra` with the default prefix `b`), then the separation
+  of each pair in arcseconds (`separation_b`). **Incluir las filas de A sin
+  coincidencia** keeps the rows of A without a match, with empty B columns. All
+  rows take part, whatever the filter, and calculated columns come along.
+- Runs a crossmatch in the background: **Cruzar** starts it, **Cancelar** stops
+  it, and the panel says how many rows or pairs matched. The result opens as a
+  new table named `cruce-1`, `cruce-2` and so on, and stays in memory until
+  **Exportar** writes it to a file. A failed or cancelled crossmatch opens no
+  table, and the panel says in Spanish what to fix. With fewer than two open
+  tables, the panel says why it cannot run.
 
 ## More
 

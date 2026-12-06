@@ -17,8 +17,8 @@ skytable is a Cargo workspace of five crates:
   archive and saves each result as a FITS file. It has no UI dependency. The
   app's archive panel calls it.
 - [`skytable-xmatch`](../crates/xmatch) matches the rows of two core tables by
-  sky position and joins them into a new table. It has no UI dependency, and the
-  app does not call it.
+  sky position and joins them into a new table. It has no UI dependency. The
+  app's crossmatch panel calls it.
 
 ## From a file to a frame
 
@@ -57,9 +57,9 @@ flowchart LR
    prints a single-precision value as an `f32`, so it shows no digits the file
    does not hold.
 3. [`document::load`](../crates/app/src/document/dataset.rs) runs on a
-   background thread. It computes the
-   [statistics](../crates/core/src/table/stats.rs) of every column, measures the
-   table's column widths and picks the plot axes with
+   background thread. It reads the file and hands the table to `Loaded::new`,
+   which computes the [statistics](../crates/core/src/table/stats.rs) of every
+   column, measures the table's column widths and picks the plot axes with
    [`plot::defaults`](../crates/core/src/plot/axes.rs). The defaults are the
    colour-magnitude diagram and the sky plot. A table without those columns gets
    pairs of varying numeric columns that are not errors or identifiers. The
@@ -195,19 +195,23 @@ into its [toolbar](../crates/app/src/workspace/toolbar.rs),
 [sidebar](../crates/app/src/workspace/sidebar.rs), and one side panel at a time:
 the [expressions panel](../crates/app/src/workspace/expressions.rs), the
 [settings panel](../crates/app/src/workspace/settings.rs), the
-[export panel](../crates/app/src/workspace/export.rs) or the
-[archive panel](../crates/app/src/workspace/archive/mod.rs). The archive panel
-opens without a table; the others need one. The panels share the frame in
-[`panel.rs`](../crates/app/src/workspace/panel.rs). Every control sets an
-accessible role and a label. Each pane has a minimum size, and the panes shrink
-to it when the window narrows. GPUI takes a window's minimum size only when it
-opens the window, so the minimum is the largest layout: every pane at its
-minimum, the settings panel open and both notices shown. Notices and the
-toolbar's text keep to one line, cut with an ellipsis, with the full text in a
-tooltip. The column list of an axis or of the histogram is a list box: the
-arrow, Home and End keys move through it, Enter chooses, and Escape closes it
-and returns focus to the field. The bin count is a spin button that the − and +
-buttons step through a fixed list from 10 to 500.
+[export panel](../crates/app/src/workspace/export.rs), the
+[archive panel](../crates/app/src/workspace/archive/mod.rs) or the
+[crossmatch panel](../crates/app/src/workspace/crossmatch/mod.rs). The archive
+and crossmatch panels open without a table; the others need one. The panels
+share the frame in [`panel.rs`](../crates/app/src/workspace/panel.rs). Every
+control sets an accessible role and a label. Each pane has a minimum size, and
+the panes shrink to it when the window narrows. GPUI takes a window's minimum
+size only when it opens the window, so the minimum is the largest layout: every
+pane at its minimum, the settings panel open and both notices shown, and never
+narrower than the toolbar's buttons in one row. Notices and the toolbar's text
+keep to one line, cut with an ellipsis, with the full text in a tooltip. The
+column list of an axis or of the histogram, and the table and column lists of
+the crossmatch panel, are list boxes from
+[`menu.rs`](../crates/app/src/workspace/menu.rs): the arrow, Home and End keys
+move through one, Enter chooses, and Escape closes it and returns focus to the
+field. The bin count is a spin button that the − and + buttons step through a
+fixed list from 10 to 500.
 
 **Abrir archivo…** and Ctrl+O open the system file dialog through
 [`rfd`](https://docs.rs/rfd), and so do the export buttons. On Linux the dialog
@@ -612,3 +616,52 @@ its next check: before a phase read, or inside the download.
 Spanish. A `Query` error shows the archive's own message. The query and the row
 limit are the text of the panel's two inputs, which live in the workspace and
 are not saved, so they last until the app closes.
+
+## The crossmatch panel
+
+```mermaid
+flowchart LR
+    panel[Crossmatch panel] --> request[Request]
+    request --> job[job::run]
+    job --> crossmatch[crossmatch]
+    crossmatch --> join[join]
+    join --> loaded[Loaded::new]
+    loaded --> document[Document]
+    document --> sidebar[Sidebar]
+```
+
+1. The [panel](../crates/app/src/workspace/crossmatch/mod.rs) resolves its two
+   operands on every frame. Table A is the table picked for it, or the first
+   open table. Table B is the table picked for it, or the first open table that
+   is not A. A pick is kept by the document's entity id, so it follows its table
+   when another table closes. A picked table that has closed asks to be picked
+   again.
+2. Each operand's longitude and latitude are the columns picked by name, or else
+   the first sky pair that [`plot::sky`](../crates/core/src/plot/axes.rs) finds:
+   `ra` and `dec`, then the other names catalogues use. Picking another table
+   clears its operand's column picks.
+3. **Cruzar** builds a
+   [`Request`](../crates/app/src/workspace/crossmatch/job.rs) from the resolved
+   operands. The radius accepts a decimal comma or point. A missing column, an
+   unreadable radius or an empty prefix shows its error above its field, and
+   nothing runs. The request holds each document's `Dataset`, so it crosses
+   every row, whatever the filter and the selection, with the calculated
+   columns.
+4. [`job::run`](../crates/app/src/workspace/crossmatch/job.rs) runs on the
+   background executor. It calls `crossmatch`, then `join`, and hands the joined
+   table to `Loaded::new`, which computes the statistics and default plots as
+   for a file. The separation column is named `separation_<prefix>`, so every
+   name clash, such as joining a table that already holds the columns of an
+   earlier crossmatch, is fixed by changing the one prefix field.
+5. The result opens as a new `Document` named `cruce-<n>`, the same way a loaded
+   file does, and the panel shows the number of matches and the rows opened.
+
+Each run gets the next number of the session, which also names its table.
+**Cancelar** sets the run's `Cancel` flag and clears the running run at once, so
+a result that arrives later is dropped by its number. `job::run` checks the flag
+after `crossmatch` and after `join` too, so a cancelled run never builds a
+document. [`text/crossmatch.rs`](../crates/app/src/text/crossmatch.rs) words
+each `Error` in Spanish. `Error::Radius` shows above the radius and
+`Error::Duplicate` above the prefix; any other error shows below **Cruzar**.
+With fewer than two open tables the panel says why it cannot run, and **Cruzar**
+is disabled.
