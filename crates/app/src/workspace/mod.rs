@@ -1,12 +1,14 @@
 mod archive;
+mod crossmatch;
 mod export;
 mod expressions;
+mod menu;
 mod panel;
 mod settings;
 mod sidebar;
 mod toolbar;
 
-pub use settings::bindings;
+pub use menu::bindings;
 
 #[cfg(test)]
 mod tests;
@@ -47,10 +49,11 @@ const BANNERS: f32 = 2.0;
 const PANES: [Pane; 3] = [Pane::Plot(0), Pane::Plot(1), Pane::Histogram];
 
 pub fn smallest_window() -> Size<Pixels> {
-    let width = SIDEBAR_WIDTHS.0 + NARROWEST_GRID + COLUMNS_WIDTHS.0 + SETTINGS_WIDTH;
+    let panes = SIDEBAR_WIDTHS.0 + NARROWEST_GRID + COLUMNS_WIDTHS.0 + SETTINGS_WIDTH;
+    let width = (px(panes) + GAP * 5.0).max(px(toolbar::NARROWEST));
     let height = toolbar::HEIGHT + BANNER * BANNERS + SHORTEST_PLOTS + SHORTEST_TABLE;
 
-    size(px(width) + GAP * 5.0, px(height) + GAP * (3.0 + BANNERS))
+    size(width, px(height) + GAP * (3.0 + BANNERS))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +62,7 @@ enum Side {
     Settings,
     Export,
     Archive,
+    Crossmatch,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,8 +110,9 @@ pub struct Workspace {
     expressions: expressions::Expressions,
     export: export::Choices,
     archive: archive::Archive,
-    menu: Option<settings::Menu>,
-    fields: [FocusHandle; settings::FIELDS],
+    crossmatch: crossmatch::Crossmatch,
+    menu: Option<menu::Menu>,
+    fields: [FocusHandle; menu::FIELDS],
     name: Entity<TextInput>,
     retired: Retired,
     panning: [Panning; PANES.len()],
@@ -130,6 +135,8 @@ impl Workspace {
         let (expressions, mut subscriptions) = expressions::Expressions::new(window, cx);
         let (archive, queried) = archive::Archive::new(client, window, cx);
         subscriptions.extend(queried);
+        let (crossmatch, crossmatched) = crossmatch::Crossmatch::new(window, cx);
+        subscriptions.extend(crossmatched);
         subscriptions.push(submitted);
 
         let mut workspace = Self {
@@ -144,6 +151,7 @@ impl Workspace {
             expressions,
             export: export::Choices::default(),
             archive,
+            crossmatch,
             menu: None,
             fields: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             name,
@@ -307,6 +315,7 @@ impl Workspace {
         match self.side {
             Some(Side::Expressions) => self.focus_filter(window, cx),
             Some(Side::Archive) => self.focus_query(window, cx),
+            Some(Side::Crossmatch) => self.focus_crossmatch(window, cx),
             _ => {}
         }
 
@@ -316,6 +325,7 @@ impl Workspace {
     fn side_panel(&self, doc: Option<&Entity<Document>>, cx: &Context<Self>) -> Option<AnyElement> {
         let panel = match (self.side?, doc) {
             (Side::Archive, _) => archive::render(self, cx).into_any_element(),
+            (Side::Crossmatch, _) => crossmatch::render(self, cx).into_any_element(),
             (Side::Expressions, Some(doc)) => expressions::render(self, doc, cx).into_any_element(),
             (Side::Settings, Some(doc)) => settings::render(self, doc, cx).into_any_element(),
             (Side::Export, Some(doc)) => export::render(self, doc, cx).into_any_element(),

@@ -1,0 +1,119 @@
+use skytable_core::table::TableError;
+use skytable_xmatch::{Error, Mode};
+
+use super::{count, rows};
+
+pub const CROSSMATCH: &str = "Cruce";
+pub const CROSSMATCH_TITLE: &str = "Cruce por posición";
+pub const CLOSE_CROSSMATCH: &str = "Cerrar el cruce";
+
+pub const TABLE: &str = "Tabla";
+pub const TABLE_A: &str = "Tabla A";
+pub const TABLE_B: &str = "Tabla B";
+pub const CHOOSE_TABLE: &str = "Elija una tabla";
+pub const CHOOSE_COLUMN: &str = "Elija una columna";
+pub const LONGITUDE: &str = "Longitud en grados";
+pub const LATITUDE: &str = "Latitud en grados";
+
+pub const CRITERION: &str = "Criterio";
+pub const RADIUS: &str = "Radio";
+pub const RADIUS_HINT: &str = "En segundos de arco.";
+pub const MODE: &str = "Modo";
+pub const MODE_BEST: &str = "Mejor coincidencia por fila de A";
+pub const MODE_ALL: &str = "Todos los pares";
+pub const MODE_UNMATCHED: &str = "Filas de A sin coincidencia";
+
+pub const RESULT: &str = "Tabla resultante";
+pub const PREFIX: &str = "Prefijo de las columnas de B";
+pub const OUTER: &str = "Incluir las filas de A sin coincidencia";
+pub const OUTER_HINT: &str = "Sus columnas de B quedan vacías.";
+pub const UNMATCHED_RESULT: &str = "Tiene solo las columnas de A.";
+
+pub const RUN_CROSSMATCH: &str = "Cruzar";
+pub const CANCEL_CROSSMATCH: &str = "Cancelar";
+pub const CROSSMATCHING: &str = "Cruzando las tablas…";
+pub const CROSSMATCH_CANCELLED: &str = "Cruce cancelado.";
+
+pub const BAD_RADIUS: &str = "Escriba un radio mayor que cero en segundos de arco, como 1,0.";
+pub const NO_PREFIX: &str = "Escriba un prefijo para las columnas de B, como b.";
+
+pub fn mode_hint(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Best => "Cada fila de A se une a la fila de B más cercana dentro del radio.",
+        Mode::All => "Cada fila de A se une a cada fila de B dentro del radio.",
+        Mode::Unmatched => "La tabla tiene las filas de A sin ninguna fila de B dentro del radio.",
+    }
+}
+
+pub fn prefix_hint(prefix: &str) -> String {
+    format!("La columna ra de B se llama {prefix}_ra en la tabla resultante.")
+}
+
+pub fn table_choice(label: &str, table: Option<&str>) -> String {
+    match table {
+        Some(table) => format!("{label}: {table}. Elegir otra tabla"),
+        None => format!("{label}: ninguna. Elegir una tabla"),
+    }
+}
+
+pub fn need_two_tables(open: usize) -> String {
+    let opened = match open {
+        0 => "No hay ninguna tabla abierta".to_string(),
+        1 => "Hay 1 tabla abierta".to_string(),
+        n => format!("Hay {n} tablas abiertas"),
+    };
+
+    format!(
+        "{opened}. Abra otra tabla o consulte el archivo de Gaia para cruzar dos tablas por su posición en el cielo."
+    )
+}
+
+pub fn table_closed(operand: &str) -> String {
+    format!("La tabla {operand} que eligió se ha cerrado. Elija otra.")
+}
+
+pub fn choose_column(coordinate: &str, operand: &str) -> String {
+    format!("Elija la columna de {coordinate} de la tabla {operand}.")
+}
+
+pub fn column_gone(operand: &str, column: &str) -> String {
+    format!("La tabla {operand} ya no tiene la columna {column}. Elija otra.")
+}
+
+pub fn crossmatched(mode: Mode, matches: usize) -> String {
+    match (mode, matches) {
+        (Mode::Best, 1) => "1 fila de A tiene coincidencia.".into(),
+        (Mode::Best, n) => format!("{} filas de A tienen coincidencia.", count(n)),
+        (Mode::All, 1) => "1 par dentro del radio.".into(),
+        (Mode::All, n) => format!("{} pares dentro del radio.", count(n)),
+        (Mode::Unmatched, 1) => "1 fila de A no tiene coincidencia.".into(),
+        (Mode::Unmatched, n) => format!("{} filas de A no tienen coincidencia.", count(n)),
+    }
+}
+
+pub fn crossmatch_error(error: &Error) -> String {
+    match error {
+        Error::Column(name) => {
+            format!("Una de las tablas no tiene la columna {name}. Elija otra columna.")
+        }
+        Error::Radius(_) => BAD_RADIUS.into(),
+        Error::Cancelled => CROSSMATCH_CANCELLED.into(),
+        Error::Row { row, rows: total } => format!(
+            "El cruce dio la fila {} de una tabla de {}. Vuelva a cruzar las tablas.",
+            count(row + 1),
+            rows(*total)
+        ),
+        Error::Duplicate(name) | Error::Table(TableError::Duplicate(name)) => format!(
+            "La tabla resultante tendría dos columnas llamadas {name}. Elija otro prefijo para las columnas de B."
+        ),
+        Error::Table(TableError::Length {
+            name,
+            found,
+            rows: total,
+        }) => format!(
+            "La columna {name} de la tabla resultante tiene {} y la tabla {}. Vuelva a cruzar las tablas.",
+            rows(*found),
+            rows(*total)
+        ),
+    }
+}

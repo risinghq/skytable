@@ -12,6 +12,7 @@ publish = false
 skytable-archive = { path = "crates/archive" }
 skytable-core = { path = "crates/core" }
 skytable-expr = { path = "crates/expr" }
+skytable-xmatch = { path = "crates/xmatch" }
 
 [profile.release]
 lto = "thin"

@@ -10,6 +10,7 @@ use crate::widgets::{button, checkbox, disabled, tooltip};
 use crate::{text, theme};
 
 pub const HEIGHT: f32 = 48.0;
+pub const NARROWEST: f32 = 1200.0;
 
 pub fn render(
     workspace: &Workspace,
@@ -36,6 +37,12 @@ pub fn render(
     };
 
     let archive = side("archive", text::ARCHIVE, "archive", Side::Archive);
+    let crossmatch = side(
+        "crossmatch",
+        text::CROSSMATCH,
+        "crossmatch",
+        Side::Crossmatch,
+    );
 
     let mut bar = div()
         .id("toolbar")
@@ -52,7 +59,8 @@ pub fn render(
         .border_b_1()
         .border_color(theme::neutral(4))
         .child(open)
-        .child(archive);
+        .child(archive)
+        .child(crossmatch);
 
     let Some(doc) = doc else {
         return bar;

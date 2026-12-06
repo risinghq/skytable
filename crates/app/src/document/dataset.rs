@@ -41,39 +41,49 @@ pub struct Loaded {
 
 pub fn load(path: &Path, truncated: bool) -> Result<Loaded, ReadError> {
     let document = fits::read_path(path)?;
-    let table = document.table;
 
     let name = path.file_name().map_or_else(
         || path.display().to_string(),
         |name| name.to_string_lossy().into(),
     );
-    let dataset = Arc::new(Dataset {
+
+    Ok(Loaded::new(
         name,
-        stats: table.stats(None),
-        widths: widths(&table),
-        base: table.columns().len(),
-        truncated: truncated || document.truncated,
-        table,
-    });
+        document.table,
+        truncated || document.truncated,
+    ))
+}
 
-    let source = Source {
-        data: dataset.clone(),
-        filter: None,
-        revision: 0,
-    };
-    let table = &dataset.table;
-    let axes = defaults(table).or_else(|| fallback(table));
-    let plots = match axes {
-        Some(pair) => pair.map(|axes| Some((axes, Series::new(&source, axes)))),
-        None => [None, None],
-    };
-    let histogram = axes.map(|[first, _]| Values::new(&source, first.y.column));
+impl Loaded {
+    pub fn new(name: String, table: Table, truncated: bool) -> Loaded {
+        let dataset = Arc::new(Dataset {
+            name,
+            stats: table.stats(None),
+            widths: widths(&table),
+            base: table.columns().len(),
+            truncated,
+            table,
+        });
 
-    Ok(Loaded {
-        dataset,
-        plots,
-        histogram,
-    })
+        let source = Source {
+            data: dataset.clone(),
+            filter: None,
+            revision: 0,
+        };
+        let table = &dataset.table;
+        let axes = defaults(table).or_else(|| fallback(table));
+        let plots = match axes {
+            Some(pair) => pair.map(|axes| Some((axes, Series::new(&source, axes)))),
+            None => [None, None],
+        };
+        let histogram = axes.map(|[first, _]| Values::new(&source, first.y.column));
+
+        Loaded {
+            dataset,
+            plots,
+            histogram,
+        }
+    }
 }
 
 fn fallback(table: &Table) -> Option<[Axes; 2]> {

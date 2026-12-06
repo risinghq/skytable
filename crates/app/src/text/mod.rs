@@ -1,4 +1,5 @@
 mod archive;
+mod crossmatch;
 mod export;
 mod expression;
 
@@ -9,6 +10,7 @@ use skytable_core::plot::{Axes, Diagram, diagram};
 use skytable_core::table::Table;
 
 pub use archive::*;
+pub use crossmatch::*;
 pub use export::*;
 pub use expression::*;
 
