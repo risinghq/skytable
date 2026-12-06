@@ -54,9 +54,11 @@ takes:
 - counting the histogram's bins;
 - sorting, applying a lasso or a range and computing the statistics of the
   selected rows;
+- evaluating calculated columns with their statistics;
+- evaluating the filter, and the statistics of the rows that pass;
 - the time a lasso or range release takes on the UI thread;
-- the time from a load, a sort, a scroll, a lasso or a range to the start of the
-  frame that shows it;
+- the time from a load, a sort, a scroll, a lasso, a range or a filter to the
+  start of the frame that shows it;
 - the time to paint each plot and the histogram, and the interval between frames
   while a lasso or a range is dragged.
 

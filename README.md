@@ -80,10 +80,26 @@ mise run check
   selección** clears it.
 - Saves a selection under a name while the table is open. A click on a saved
   selection brings it back.
-- Computes columns such as `phot_g_mean_mag + 5 * log10(parallax) - 10` and
-  filters rows with conditions such as
-  `parallax > 0 && parallax_over_error > 10`, in the `skytable-expr` crate. The
-  window does not offer expressions.
+- Adds calculated columns under **Expresiones**, such as the absolute magnitude
+  `phot_g_mean_mag + 5 * log10(parallax) - 10`, with a name and an optional
+  unit. A calculated column works like a column of the file: in the table, the
+  statistics, sorting, the plot axes, the histogram and later expressions. It
+  can use the file's columns and the calculated columns listed above it.
+  **Editar** changes it and × deletes it, unless another column or the filter
+  uses it. Calculated columns last while the table is open.
+- Filters rows with a condition under **Expresiones**, such as
+  `parallax > 0 && parallax_over_error > 10`. The table, the plots, the
+  histogram and the statistics then show only the rows that pass, and the panel
+  says how many pass. A row whose value is missing never passes. **Filtro
+  activo** turns the filter off and on again.
+- Combines the filter with the selection: the selected rows are the rows you
+  picked that also pass the filter. Picked rows that the filter hides stay
+  picked and come back when the filter is off. **Guardar selección** saves the
+  rows that are selected.
+- Explains an invalid expression in Spanish above its input, with the place
+  where it fails, and marks that place under the text. While you type a name, a
+  list offers the columns that match. Tab, a click, or the arrow keys and Enter
+  take one. [Expressions](docs/expressions.md) describes the language.
 - Runs an ADQL query on the ESA Gaia archive and saves the result as a FITS
   table, through the `skytable-archive` crate. The window does not offer queries
   yet. [Development](docs/development.md) shows how to run one from the command

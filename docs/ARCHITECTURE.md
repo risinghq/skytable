@@ -7,7 +7,8 @@ skytable is a Cargo workspace of four crates:
   selects rows with a lasso or a range of values. It has no UI dependency.
 - [`skytable-expr`](../crates/expr) parses and evaluates the
   [expression language](expressions.md) over columns its caller lends it. It
-  depends on none of the other crates, and none of them uses it.
+  depends on none of the other crates. The app uses it for calculated columns
+  and the filter.
 - [`skytable`](../crates/app) is the desktop app. It draws the core's output
   with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui),
   pinned to one zed revision in [its manifest](../crates/app/Cargo.toml).
@@ -113,13 +114,14 @@ flowchart LR
 
 Every pass over all rows runs on GPUI's background executor: loading, building a
 series or the histogram's values, rasters, histogram bins, the lasso and range
-tests, selection statistics, sorting and filtering. The UI thread starts the job
-and stores its result. Each kind of job carries a request counter, and a result
-that a newer request has replaced is dropped. The row order and the list of
-shown rows have separate counters, so a new list does not cancel a sort that is
-still running. A series records its two columns. When a plot is set back to the
-columns whose series is still building, it waits for that build. Replaced images
-go to a retired list that the workspace frees on its next frame.
+tests, selection statistics, sorting, listing the shown rows, evaluating
+calculated columns and the filter. The UI thread starts the job and stores its
+result. Each kind of job carries a request counter, and a result that a newer
+request has replaced is dropped. The row order and the list of shown rows have
+separate counters, so a new list does not cancel a sort that is still running. A
+series records its two columns. When a plot is set back to the columns whose
+series is still building, it waits for that build. Replaced images go to a
+retired list that the workspace frees on its next frame.
 
 ## The table
 
@@ -129,10 +131,10 @@ the document. The rows it shows are `Rows::All`, or a list of row indices from
 [`sort` and `visible`](../crates/core/src/table/order.rs). `sort` orders a
 column's values by a 64-bit key in parallel and puts missing values last.
 `visible` applies that order and keeps only the selected rows when the user asks
-for them. The grid draws its own scrollbars and moves the cursor row with the
-arrow, page, Home and End keys. Rows are clipped to the area between the header
-and the scrollbars, so a click on the header or a scrollbar never reaches a row
-hidden behind it.
+for them, or else only the rows that pass an active filter. The grid draws its
+own scrollbars and moves the cursor row with the arrow, page, Home and End keys.
+Rows are clipped to the area between the header and the scrollbars, so a click
+on the header or a scrollbar never reaches a row hidden behind it.
 
 The [column list](../crates/app/src/table/columns.rs) is a `uniform_list` of the
 statistics. With a selection, each column gets a second line with the statistics
@@ -171,15 +173,24 @@ start. Saved selections are shared masks held in the document.
 ## Interface
 
 [`widgets`](../crates/app/src/widgets/mod.rs) holds the buttons, checkboxes,
-tooltips and the [text input](../crates/app/src/widgets/input.rs) that the
-workspace builds on. [`workspace`](../crates/app/src/workspace) splits the
-window into its [toolbar](../crates/app/src/workspace/toolbar.rs),
-[sidebar](../crates/app/src/workspace/sidebar.rs) and
-[settings panel](../crates/app/src/workspace/settings.rs). Every control sets an
-accessible role and a label. Each pane has a minimum size, and the panes shrink
-to it when the window narrows. GPUI takes a window's minimum size only when it
-opens the window, so the minimum is the largest layout: every pane at its
-minimum, the settings panel open and both notices shown. Notices and the
+tooltips, the [text input](../crates/app/src/widgets/input.rs) and the
+[expression field](../crates/app/src/widgets/completion.rs) that the workspace
+builds on. The text input scrolls its text to keep the caret in view, and an
+error turns its border red and underlines the part of the text at fault. The
+expression field wraps a text input. From the word at the caret, or an open
+quoted name, it lists up to eight matching columns, prefix matches first. Its
+key bindings apply only in the `Completion > TextInput` context, and give the
+key back to the input when the list is closed.
+[`workspace`](../crates/app/src/workspace) splits the window into its
+[toolbar](../crates/app/src/workspace/toolbar.rs),
+[sidebar](../crates/app/src/workspace/sidebar.rs),
+[settings panel](../crates/app/src/workspace/settings.rs) and
+[expressions panel](../crates/app/src/workspace/expressions.rs), which share the
+frame in [`panel.rs`](../crates/app/src/workspace/panel.rs). Every control sets
+an accessible role and a label. Each pane has a minimum size, and the panes
+shrink to it when the window narrows. GPUI takes a window's minimum size only
+when it opens the window, so the minimum is the largest layout: every pane at
+its minimum, the settings panel open and both notices shown. Notices and the
 toolbar's text keep to one line, cut with an ellipsis, with the full text in a
 tooltip. The column list of an axis or of the histogram is a list box: the
 arrow, Home and End keys move through it, Enter chooses, and Escape closes it
@@ -259,14 +270,68 @@ number for some NaN operands. A condition buffer holds a
 true. `and` takes the minimum, `or` the maximum and `not` reverses the order.
 The mask is true where the truth is true.
 
+## Calculated columns and the filter
+
+```mermaid
+flowchart LR
+    panel[Expressions panel] --> check[scope::check]
+    check --> derive[scope::derive]
+    derive --> dataset[Dataset]
+    dataset --> filter[scope::filter]
+    filter --> passed[Passed rows]
+    dataset --> source[Source]
+    passed --> source
+    source --> values[Values]
+    passed --> stats[Statistics]
+    picked[Picked rows] --> selection[Selection]
+    passed --> selection
+```
+
+1. The [expressions panel](../crates/app/src/workspace/expressions.rs) sends the
+   document a column's definition, a `Calculated` with a name, an optional unit
+   and a text, or the filter's text.
+2. [`scope::check`](../crates/app/src/document/scope.rs) runs on the UI thread
+   and evaluates nothing. A new or edited name must differ from every other
+   column name, ignoring case. Each definition must parse as a number over the
+   file's columns and the definitions before it, and the filter as a condition
+   over all of them. The first failure is a `Problem` that names the definition
+   or the filter it breaks.
+   [`text/expression.rs`](../crates/app/src/text/expression.rs) words it in
+   Spanish with its place in the text.
+3. [`calculated.rs`](../crates/app/src/document/calculated.rs) starts a
+   background job. `scope::derive` clones the table, which shares its columns
+   through `Arc`, drops the calculated columns from the first changed one on,
+   and evaluates the definitions from there in order. Each result is a real
+   column pushed after the file's `base` columns, so everything that reads a
+   column reads it. `Dataset::with_table` keeps the statistics of the columns it
+   kept and computes those of the new ones. Until the job ends, the document
+   answers another change with `Problem::Busy`. A plot axis, the histogram or
+   the sort on a deleted column goes back to its default, and those on later
+   columns move down by one.
+4. [`filter.rs`](../crates/app/src/document/filter.rs) evaluates the condition
+   on a background thread into a `Selection` of the rows that pass, then
+   computes their statistics. New calculated columns run the filter again.
+5. While the filter is active, the document's
+   [`Source`](../crates/app/src/document/series.rs) carries the passed rows and
+   a revision. `Values::new` sets the value of every other row to NaN, so the
+   plots and the histogram draw it as a missing value, and the histogram leaves
+   those rows out of its count of rows without a value. Each new revision
+   rebuilds every series and the histogram's values, and keeps a pane's view
+   when the full view of the new values is the same. The column list shows the
+   statistics of the passed rows, and the table lists only them.
+6. The document keeps the rows the user picked apart from the selection. The
+   selection is the picked rows that pass the active filter, so turning the
+   filter off brings the hidden picked rows back.
+
 ## Look
 
 [`theme.rs`](../crates/app/src/theme.rs) holds the colours, the text sizes and
 the font. The colours are OKLCH steps: a cool neutral for surfaces, text and
-density, one blue for the selection, and an amber for warnings. The font is IBM
-Plex Sans, bundled in [`assets/fonts`](../crates/app/assets/fonts) under its own
-licence. [`text.rs`](../crates/app/src/text.rs) holds the Spanish interface text
-and formats counts and error messages.
+density, one blue for the selection and focus, an amber for warnings, and a red
+for errors. The font is IBM Plex Sans, bundled in
+[`assets/fonts`](../crates/app/assets/fonts) under its own licence.
+[`text`](../crates/app/src/text/mod.rs) holds the Spanish interface text and
+formats counts and error messages.
 
 ## Querying the Gaia archive
 
