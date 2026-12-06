@@ -4,7 +4,8 @@ skytable is a Cargo workspace of four crates:
 
 - [`skytable-core`](../crates/core) reads tables, computes column statistics,
   sorts and filters rows, bins points into density grids and histograms, and
-  selects rows with a lasso or a range of values. It has no UI dependency.
+  selects rows with a lasso or a range of values. It writes tables as FITS or
+  ECSV and draws plots into PNG images. It has no UI dependency.
 - [`skytable-expr`](../crates/expr) parses and evaluates the
   [expression language](expressions.md) over columns its caller lends it. It
   depends on none of the other crates. The app uses it for calculated columns
@@ -77,7 +78,7 @@ flowchart LR
    count, count scale, view and bins. The
    [`Workspace`](../crates/app/src/workspace/mod.rs) holds the open documents
    and lays out the toolbar, the sidebar, the plots, the table, the column list
-   and the settings panel.
+   and one side panel.
 6. Each plot asks its document for a
    [raster](../crates/app/src/document/raster.rs) at its size in device pixels.
    The raster key is the series, the view, the size and the selection
@@ -183,9 +184,10 @@ key bindings apply only in the `Completion > TextInput` context, and give the
 key back to the input when the list is closed.
 [`workspace`](../crates/app/src/workspace) splits the window into its
 [toolbar](../crates/app/src/workspace/toolbar.rs),
-[sidebar](../crates/app/src/workspace/sidebar.rs),
-[settings panel](../crates/app/src/workspace/settings.rs) and
-[expressions panel](../crates/app/src/workspace/expressions.rs), which share the
+[sidebar](../crates/app/src/workspace/sidebar.rs), and one side panel at a time:
+the [expressions panel](../crates/app/src/workspace/expressions.rs), the
+[settings panel](../crates/app/src/workspace/settings.rs) or the
+[export panel](../crates/app/src/workspace/export.rs). The panels share the
 frame in [`panel.rs`](../crates/app/src/workspace/panel.rs). Every control sets
 an accessible role and a label. Each pane has a minimum size, and the panes
 shrink to it when the window narrows. GPUI takes a window's minimum size only
@@ -198,9 +200,9 @@ and returns focus to the field. The bin count is a spin button that the − and 
 buttons step through a fixed list from 10 to 500.
 
 **Abrir archivo…** and Ctrl+O open the system file dialog through
-[`rfd`](https://docs.rs/rfd). On Linux the dialog comes from the XDG desktop
-portal. The chosen file loads through the same path as a file named on the
-command line.
+[`rfd`](https://docs.rs/rfd), and so do the export buttons. On Linux the dialog
+comes from the XDG desktop portal. The chosen file loads through the same path
+as a file named on the command line.
 
 ## From text to values
 
@@ -323,13 +325,87 @@ flowchart LR
    selection is the picked rows that pass the active filter, so turning the
    filter off brings the hidden picked rows back.
 
+## Exporting
+
+```mermaid
+flowchart LR
+    panel[Export panel] --> dialog[Save dialog]
+    dialog --> document[Document]
+    document --> rows[table::visible]
+    rows --> writer[fits::write or ecsv::write]
+    document --> sketch[plot::Sketch]
+    sketch --> figure[Figure]
+    figure --> png[figure::write_png]
+    writer --> replace[save::replace]
+    png --> replace
+    replace --> outcome[Outcome]
+```
+
+1. The [export panel](../crates/app/src/workspace/export.rs) keeps the chosen
+   format and set of rows. The filtered rows are disabled while no filter is
+   active, and the selected rows while nothing is selected. A disabled choice
+   falls back to all rows. The save dialog suggests the table's name with a
+   suffix for the set or the plot, and adds the format's extension when the
+   chosen name has none.
+2. [`Document::export_table`](../crates/app/src/document/export.rs) lists the
+   rows with [`visible`](../crates/core/src/table/order.rs), the same function
+   that lists the table's rows, so the file holds the rows in the table's order.
+   All rows ignore the filter, the filtered rows are the rows that pass it, and
+   the selected rows are the selection, which already lies inside the filter.
+   The writer reads the document's table, whose calculated columns are real
+   columns after the file's columns.
+3. For a plot, [`Sketch::new`](../crates/app/src/plot/figure.rs) takes, on the
+   UI thread, the pane's title, its series or values, its view, its bin settings
+   and the selection, all shared through `Arc`. `Sketch::draw` runs on the
+   background thread. It shades a density image at the figure's pixel size or
+   counts the histogram's bins, then fills a
+   [`Figure`](../crates/core/src/figure/mod.rs) with the same ticks, axis
+   titles, legend and caption as the pane on screen, and the theme's colours and
+   text sizes.
+4. Each job runs on the background executor. The document counts the jobs in
+   flight and stores the outcome of the last one to finish: the path written, or
+   a `WriteError` that [`text/export.rs`](../crates/app/src/text/export.rs)
+   words in Spanish.
+
+[`save::replace`](../crates/core/src/save/mod.rs) writes every export. It
+creates a temporary file named `.skytable-*.part` in the target's directory,
+writes through a 1 MiB buffer, syncs the file and renames it over the target.
+When any step fails, the temporary file is removed and the target is untouched.
+Both table writers encode the rows in blocks of 16,384 in parallel, 64 blocks at
+a time, and write the blocks in order.
+
+[`fits::write`](../crates/core/src/fits/write.rs) writes an empty primary HDU
+and one binary table. A real column is stored as `E` or `D`, as the file had it,
+and a calculated column as `D`, with NaN for a missing value. An integer column
+keeps the [`Width`](../crates/core/src/table/mod.rs) it was read with: 8, 16, 32
+or 64 bits, signed or unsigned, written with the `TFORM` and `TZERO` that FITS
+uses for it, and with its `TNULL`. An unsigned 64-bit column is stored as `K`
+with `TZERO` = 2^63. Before it writes, it checks that every name and unit is
+printable ASCII that fits on one header card, and that every integer value fits
+its width. Each problem is a `WriteError` that names the column.
+
+[`ecsv::write`](../crates/core/src/ecsv/mod.rs) writes ECSV 1.0: a commented
+YAML header with each column's name, unit and datatype, a header row, then one
+line per row. Reals are written with `ryu`, the shortest text that reads back to
+the same value, and integers with `itoa`. A missing value, or an infinity, is an
+empty field.
+
+[`figure::write_png`](../crates/core/src/figure/mod.rs) draws a `Figure` on a
+software RGBA canvas and encodes it with `png`. The layout is 800 × 600 points
+at scale 2, so the image is 1600 × 1200 pixels. The plot frame takes its margins
+from `figure::INSET`, the same margins the panes use on screen. Text is drawn
+with `ab_glyph` in the bundled IBM Plex Sans. A title that does not fit ends in
+an ellipsis, and the caption takes the longest of its wordings that fits beside
+the axis title.
+
 ## Look
 
 [`theme.rs`](../crates/app/src/theme.rs) holds the colours, the text sizes and
 the font. The colours are OKLCH steps: a cool neutral for surfaces, text and
 density, one blue for the selection and focus, an amber for warnings, and a red
-for errors. The font is IBM Plex Sans, bundled in
-[`assets/fonts`](../crates/app/assets/fonts) under its own licence.
+for errors. The font is IBM Plex Sans, bundled in the core crate's
+[`assets/fonts`](../crates/core/assets/fonts) under its own licence, so the
+window and the exported images use the same files.
 [`text`](../crates/app/src/text/mod.rs) holds the Spanish interface text and
 formats counts and error messages.
 

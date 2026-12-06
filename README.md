@@ -2,7 +2,8 @@
 
 skytable is a desktop app for exploring star tables, such as Gaia query results.
 It opens FITS binary tables and shows each one in a single window: the rows, the
-statistics of every column, two linked density plots and a histogram. Its
+statistics of every column, two linked density plots and a histogram. It saves a
+table, or the rows you picked, as FITS or CSV, and a plot as a PNG image. Its
 interface is in Spanish.
 
 ## Install
@@ -29,8 +30,8 @@ target/release/skytable gaia.fits
 ```
 
 Without a file name, the window opens empty. **Abrir archivo…** or Ctrl+O opens
-a file dialog. On Linux, the dialog needs an XDG desktop portal, such as
-`xdg-desktop-portal-gtk`.
+a file dialog. On Linux, the dialogs to open and to export a file need an XDG
+desktop portal, such as `xdg-desktop-portal-gtk`.
 
 ## Test
 
@@ -76,8 +77,8 @@ mise run check
   histogram, or a click on a table row. Ctrl+click (Cmd+click on macOS) adds or
   removes a row, and Shift+click or Shift+↑↓ extends the selection. The
   selection is highlighted in both plots, the histogram and the table, and
-  **Mostrar solo la selección** hides the other rows. Escape or **Limpiar
-  selección** clears it.
+  **Solo la selección** hides the other rows. Escape or **Limpiar selección**
+  clears it.
 - Saves a selection under a name while the table is open. A click on a saved
   selection brings it back.
 - Adds calculated columns under **Expresiones**, such as the absolute magnitude
@@ -100,6 +101,31 @@ mise run check
   where it fails, and marks that place under the text. While you type a name, a
   list offers the columns that match. Tab, a click, or the arrow keys and Enter
   take one. [Expressions](docs/expressions.md) describes the language.
+- Exports the open table under **Exportar**, as FITS or as CSV: all rows, the
+  rows that pass the filter, or the selected rows. The rows keep the table's
+  order, and the calculated columns are included. A FITS file keeps each
+  column's name, type, unit and missing values, and opens again in skytable.
+  FITS allows only names and units in plain ASCII of up to 68 characters, so a
+  table with a column outside that limit exports as CSV only.
+- Writes CSV in the
+  [ECSV](https://github.com/astropy/astropy-APEs/blob/main/APE6.rst) format: a
+  commented header gives each column's type and unit, and a missing value is an
+  empty field. Python reads it with astropy:
+
+  ```python
+  from astropy.table import Table
+
+  stars = Table.read("gaia-filtradas.ecsv")
+  ```
+
+  astropy picks the format from the `.ecsv` extension. For a file with another
+  name, pass `format="ascii.ecsv"`.
+
+- Exports each plot and the histogram as a 1600 × 1200 PNG image with its title,
+  axes, ticks and labels.
+- Writes every export in the background. The file appears only once it is
+  complete, so a failed export leaves an existing file as it was, and the panel
+  says in Spanish why it failed.
 - Runs an ADQL query on the ESA Gaia archive and saves the result as a FITS
   table, through the `skytable-archive` crate. The window does not offer queries
   yet. [Development](docs/development.md) shows how to run one from the command
