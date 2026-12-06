@@ -1,5 +1,4 @@
-const BLOCK: usize = 2880;
-const CARD: usize = 80;
+use crate::fits::header::{BLOCK, Header, pad};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Values {
@@ -159,47 +158,4 @@ fn votable(columns: &[SampleColumn], info: &[(&str, &str)]) -> String {
     format!(
         "<?xml version=\"1.0\"?><VOTABLE version=\"1.4\"><RESOURCE><TABLE name=\"sample\">{fields}<DATA><FITS extnum=\"1\"><STREAM/></FITS></DATA></TABLE>{info}</RESOURCE></VOTABLE>"
     )
-}
-
-#[derive(Default)]
-struct Header {
-    cards: Vec<u8>,
-}
-
-impl Header {
-    fn card(&mut self, keyword: &str, value: &str) {
-        let card = format!("{keyword:<8}= {value}");
-        assert!(card.len() <= CARD, "card too long: {card}");
-
-        self.cards
-            .extend_from_slice(format!("{card:<CARD$}").as_bytes());
-    }
-
-    fn logical(&mut self, keyword: &str, value: bool) {
-        self.card(keyword, &format!("{:>20}", if value { "T" } else { "F" }));
-    }
-
-    fn integer(&mut self, keyword: &str, value: i64) {
-        self.card(keyword, &format!("{value:>20}"));
-    }
-
-    fn text(&mut self, keyword: &str, value: &str) {
-        let quoted = format!("'{:<8}'", value.replace('\'', "''"));
-        self.card(keyword, &quoted);
-    }
-
-    fn finish(mut self, out: &mut Vec<u8>) {
-        self.cards
-            .extend_from_slice(format!("{:<CARD$}", "END").as_bytes());
-        out.extend_from_slice(&self.cards);
-        pad(out, b' ');
-    }
-}
-
-fn pad(out: &mut Vec<u8>, byte: u8) {
-    let rest = out.len() % BLOCK;
-
-    if rest != 0 {
-        out.resize(out.len() + BLOCK - rest, byte);
-    }
 }

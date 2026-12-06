@@ -1,6 +1,9 @@
+pub mod ecsv;
+pub mod figure;
 pub mod fits;
 pub mod plot;
 #[cfg(feature = "sample")]
 pub mod sample;
+pub mod save;
 pub mod select;
 pub mod table;
