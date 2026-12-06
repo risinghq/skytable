@@ -1,4 +1,5 @@
 mod archive;
+mod crossmatch;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -633,7 +634,7 @@ fn the_smallest_window_holds_every_pane(cx: &mut TestAppContext) {
 
     let window = Bounds::new(point(px(0.0), px(0.0)), smallest);
     let toolbar = bounds(&mut opened, "toolbar");
-    for button in ["archive", "plot-settings", "export"] {
+    for button in ["archive", "crossmatch", "plot-settings", "export"] {
         let button_bounds = bounds(&mut opened, button);
         assert!(
             toolbar.contains(&button_bounds.origin) && button_bounds.right() <= toolbar.right(),

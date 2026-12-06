@@ -22,12 +22,12 @@ fn start(cx: &mut TestAppContext, client: Client) -> Opened {
     opened
 }
 
-fn press(opened: &mut Opened, selector: &'static str) {
+pub(super) fn press(opened: &mut Opened, selector: &'static str) {
     let at = bounds(opened, selector).center();
     click(opened, at, Modifiers::none());
 }
 
-fn replace(opened: &mut Opened, selector: &'static str, typed: &str) {
+pub(super) fn replace(opened: &mut Opened, selector: &'static str, typed: &str) {
     press(opened, selector);
     let select_all = if cfg!(target_os = "macos") {
         "cmd-a"
@@ -67,7 +67,7 @@ fn step(opened: &mut Opened) -> Option<Step> {
     })
 }
 
-fn tables(opened: &mut Opened) -> Vec<String> {
+pub(super) fn tables(opened: &mut Opened) -> Vec<String> {
     opened.workspace.read_with(&opened.cx, |workspace, cx| {
         workspace
             .tables
