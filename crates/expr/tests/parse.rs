@@ -1,4 +1,4 @@
-use skytable_expr::{Column, Columns, Condition, Expr, Number, Type};
+use skytable_expr::{Column, Columns, Condition, Expr, Number, Type, reference};
 
 fn value(text: &str, columns: &Columns) -> f64 {
     let number = Number::parse(text, columns).unwrap_or_else(|e| panic!("{text}: {e}"));
@@ -141,6 +141,32 @@ fn columns_resolve_by_name() {
 
     for (name, text, want) in cases {
         assert_eq!(value(text, &columns), want, "{name}: {text}");
+    }
+}
+
+#[test]
+fn references_parse_back_to_their_column() {
+    let names = [
+        ("identifier", "parallax", "parallax"),
+        ("accented identifier", "año", "año"),
+        ("leading underscore", "_flag", "_flag"),
+        ("punctuation", "flux (e-/s)", "\"flux (e-/s)\""),
+        ("embedded quote", "say \"hi\"", "\"say \"\"hi\"\"\""),
+        ("keyword", "Not", "\"Not\""),
+        ("leading digit", "2mass_j", "\"2mass_j\""),
+    ];
+    let values: Vec<[f64; 1]> = (0..names.len()).map(|i| [i as f64]).collect();
+
+    let mut columns = Columns::new(1);
+    for (&(_, column, _), value) in names.iter().zip(&values) {
+        columns.insert(column, Column::Real(value)).unwrap();
+    }
+
+    for ((name, column, want), [value]) in names.iter().zip(&values) {
+        let written = reference(column);
+
+        assert_eq!(written, *want, "{name}");
+        assert_eq!(self::value(&written, &columns), *value, "{name}: {written}");
     }
 }
 
