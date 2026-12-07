@@ -181,6 +181,15 @@ fn a_completed_query_opens_its_result_as_a_table(cx: &mut TestAppContext) {
             "{}: the query is kept",
             case.name
         );
+
+        press(&mut opened, "export");
+        press(&mut opened, "create-table");
+        assert_eq!(
+            tables(&mut opened),
+            ["gaia-1.fits", "gaia-1-copia"],
+            "{}: a copy is named without the file's extension",
+            case.name
+        );
     }
 }
 
