@@ -126,8 +126,8 @@ fn download(request: &Request, job: &Job) -> Result<Fetched, Failure> {
         error,
     })?;
 
-    let loaded = Loaded::new(
-        name.clone(),
+    let loaded = Loaded::from_file(
+        &path,
         name_magnitudes(document.table),
         fetched.truncated || document.truncated,
     );

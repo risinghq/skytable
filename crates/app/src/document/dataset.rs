@@ -57,17 +57,8 @@ pub struct Loaded {
 pub fn load(path: &Path, truncated: bool) -> Result<Loaded, ReadError> {
     let document = fits::read_path(path)?;
 
-    let name = path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into(),
-    );
-    let stem = path
-        .file_stem()
-        .map_or_else(|| name.clone(), |stem| stem.to_string_lossy().into());
-
-    Ok(Loaded::named(
-        name,
-        stem,
+    Ok(Loaded::from_file(
+        path,
         document.table,
         truncated || document.truncated,
     ))
@@ -76,6 +67,18 @@ pub fn load(path: &Path, truncated: bool) -> Result<Loaded, ReadError> {
 impl Loaded {
     pub fn new(name: String, table: Table, truncated: bool) -> Loaded {
         Self::named(name.clone(), name, table, truncated)
+    }
+
+    pub fn from_file(path: &Path, table: Table, truncated: bool) -> Loaded {
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into(),
+        );
+        let stem = path
+            .file_stem()
+            .map_or_else(|| name.clone(), |stem| stem.to_string_lossy().into());
+
+        Self::named(name, stem, table, truncated)
     }
 
     fn named(name: String, stem: String, table: Table, truncated: bool) -> Loaded {
