@@ -1,5 +1,7 @@
 mod function;
 
+pub use function::{Signature, function, functions};
+
 use std::ops::Range;
 
 use crate::columns::{Column, Columns};
@@ -102,28 +104,34 @@ fn call<'a>(
     span: &Range<usize>,
     columns: &Columns<'a>,
 ) -> Result<Typed<'a>, Error> {
-    let function = Function::find(name).ok_or_else(|| {
+    let signature = function::function(name).ok_or_else(|| {
         Error::new(
             ErrorKind::UnknownFunction(name.to_owned()),
             name_span.clone(),
         )
     })?;
 
-    if args.len() != function.arity() {
+    if args.len() != signature.arity() {
         let kind = ErrorKind::ArgumentCount {
             function: name.to_owned(),
-            expected: function.arity(),
+            expected: signature.arity(),
             found: args.len(),
         };
         return Err(Error::new(kind, span.clone()));
     }
 
-    Ok(match function {
+    Ok(match signature.function {
         Function::Unary(op) => Typed::Number(Num::unary(op, number(&args[0], columns)?)),
         Function::Binary(op) => Typed::Number(Num::binary(
             op,
             number(&args[0], columns)?,
             number(&args[1], columns)?,
+        )),
+        Function::Astro(astro) => Typed::Number(Num::astro(
+            astro,
+            args.iter()
+                .map(|arg| number(arg, columns))
+                .collect::<Result<_, Error>>()?,
         )),
         Function::Missing => match compile(&args[0], columns)? {
             Typed::Number(num) => Typed::Condition(Cond::NumberMissing(num)),

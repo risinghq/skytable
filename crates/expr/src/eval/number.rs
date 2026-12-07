@@ -1,6 +1,9 @@
+use super::astro::Astro;
 use super::exact::Exact;
 use super::op::{Binary, Operand, Unary, defined};
 use super::scratch::Scratch;
+
+const MAX_ARGUMENTS: usize = 7;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum NumberColumn<'a> {
@@ -16,6 +19,7 @@ pub(crate) enum Num<'a> {
     Unary(Unary, Box<Num<'a>>),
     Binary(Binary, Box<Num<'a>>, Box<Num<'a>>),
     Chain(Box<Num<'a>>, Vec<(Binary, Num<'a>)>),
+    Astro(Astro, Vec<Num<'a>>),
     Exact(Exact<'a>),
 }
 
@@ -59,6 +63,21 @@ impl<'a> Num<'a> {
         Num::Chain(Box::new(first), tail)
     }
 
+    pub(crate) fn astro(function: Astro, args: Vec<Num<'a>>) -> Num<'a> {
+        let constants: Option<Vec<f64>> = args
+            .iter()
+            .map(|arg| match arg {
+                Num::Constant(value) => Some(*value),
+                _ => None,
+            })
+            .collect();
+
+        match constants {
+            Some(values) => Num::Constant(defined(function.at(&values))),
+            None => Num::Astro(function, args),
+        }
+    }
+
     pub(crate) fn exact(exact: Exact<'a>) -> Num<'a> {
         if exact.reads_columns() {
             return Num::Exact(exact);
@@ -82,6 +101,28 @@ impl<'a> Num<'a> {
                 first.evaluate(start, out, scratch);
                 for (op, operand) in rest {
                     operand.with_operand(start, out.len(), scratch, |rhs| op.apply(out, rhs));
+                }
+            }
+            Num::Astro(function, args) => {
+                let values: Vec<Vec<f64>> = args
+                    .iter()
+                    .map(|arg| {
+                        let mut buffer = scratch.numbers(out.len());
+                        arg.evaluate(start, &mut buffer, scratch);
+                        buffer
+                    })
+                    .collect();
+
+                let mut row = [0.0; MAX_ARGUMENTS];
+                for (i, o) in out.iter_mut().enumerate() {
+                    for (slot, column) in row.iter_mut().zip(&values) {
+                        *slot = column[i];
+                    }
+                    *o = defined(function.at(&row[..values.len()]));
+                }
+
+                for buffer in values {
+                    scratch.return_numbers(buffer);
                 }
             }
             Num::Exact(exact) => {
