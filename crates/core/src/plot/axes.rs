@@ -25,6 +25,22 @@ pub struct Axis {
     pub inverted: bool,
 }
 
+impl Axis {
+    pub fn horizontal(table: &Table, column: usize) -> Axis {
+        Axis {
+            column,
+            inverted: period(&table.columns()[column]).is_some(),
+        }
+    }
+
+    pub fn vertical(table: &Table, column: usize) -> Axis {
+        Axis {
+            column,
+            inverted: is_magnitude(&table.columns()[column]),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Axes {
     pub x: Axis,
@@ -98,50 +114,28 @@ pub fn defaults(table: &Table) -> Option<[Axes; 2]> {
             return None;
         }
 
-        let x = plain[first % n];
-        let y = plain[(first + 1) % n];
-        Some(Axes {
-            x: Axis {
-                column: x,
-                inverted: false,
-            },
-            y: Axis {
-                column: y,
-                inverted: is_magnitude(&table.columns()[y]),
-            },
-        })
+        Some(axes(table, plain[first % n], plain[(first + 1) % n]))
     };
 
     let first = match colour_magnitude {
-        Some((x, y)) => Axes {
-            x: Axis {
-                column: x,
-                inverted: false,
-            },
-            y: Axis {
-                column: y,
-                inverted: true,
-            },
-        },
+        Some((x, y)) => axes(table, x, y),
         None => generic(0)?,
     };
 
     let second = match sky {
-        Some((x, y)) => Axes {
-            x: Axis {
-                column: x,
-                inverted: true,
-            },
-            y: Axis {
-                column: y,
-                inverted: false,
-            },
-        },
+        Some((x, y)) => axes(table, x, y),
         None if colour_magnitude.is_some() => generic(0)?,
         None => generic(2)?,
     };
 
     Some([first, second])
+}
+
+fn axes(table: &Table, x: usize, y: usize) -> Axes {
+    Axes {
+        x: Axis::horizontal(table, x),
+        y: Axis::vertical(table, y),
+    }
 }
 
 fn pair(table: &Table, x: &str, y: &str) -> Option<(usize, usize)> {

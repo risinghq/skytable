@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use gpui::{AppContext, Context};
-use skytable_core::plot::{Axes, View};
+use skytable_core::plot::{Axes, Axis, View};
 
 use super::raster::{self, Raster, RasterKey};
 use super::{Document, Fraction, Series, Which};
@@ -42,10 +42,12 @@ impl Document {
             return;
         };
 
+        let table = &self.data.table;
         let mut axes = state.axes;
         match which {
-            Which::X => axes.x.column = column,
-            Which::Y => axes.y.column = column,
+            Which::X if axes.x.column != column => axes.x = Axis::horizontal(table, column),
+            Which::Y if axes.y.column != column => axes.y = Axis::vertical(table, column),
+            Which::X | Which::Y => {}
         }
 
         self.set_axes(plot, axes, cx);
