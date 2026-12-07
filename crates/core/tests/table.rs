@@ -195,6 +195,44 @@ fn adds_and_removes_columns() {
 }
 
 #[test]
+fn takes_rows_into_a_new_table() {
+    let mut magnitude = real("g", &[10.0, 11.0, f64::NAN, 13.0], Precision::Single);
+    magnitude.unit = Some("mag".into());
+    let table = Table::new(
+        4,
+        vec![
+            magnitude,
+            integer("id", &[1, -1, 3, 4], Some(-1)),
+            unsigned("n", &[5, 6, 7, 0], Some(0)),
+        ],
+    )
+    .expect("a table");
+
+    let cases = [
+        ("some rows in a new order", vec![3, 1, 2]),
+        ("every row", vec![0, 1, 2, 3]),
+        ("no rows", vec![]),
+    ];
+
+    for (name, rows) in cases {
+        let taken = table.take(&rows);
+
+        assert_eq!(taken.rows(), rows.len(), "{name}: rows");
+        for (column, from) in taken.columns().iter().zip(table.columns()) {
+            assert_eq!(
+                (&column.name, &column.unit),
+                (&from.name, &from.unit),
+                "{name}: {} keeps its name and unit",
+                from.name
+            );
+            let cells: Vec<_> = rows.iter().map(|&row| from.cell(row as usize)).collect();
+            let kept: Vec<_> = (0..rows.len()).map(|row| column.cell(row)).collect();
+            assert_eq!(kept, cells, "{name}: {} keeps its cells", from.name);
+        }
+    }
+}
+
+#[test]
 fn lists_the_rows_on_show() {
     let order = [3, 0, 2, 1];
     let selection = Selection::from_rows(4, [1, 3]);
