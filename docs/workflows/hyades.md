@@ -32,14 +32,14 @@ velocity. This follows the Hyades example in Mark Taylor's TOPCAT tutorial.
 3. Press **Gráficos**. Under **Gráfico 2**, set **Eje X** to `pmra` and **Eje
    Y** to `pmdec`.
 4. The cluster is a clump near `pmra` 100, `pmdec` −28, apart from the field
-   stars round (0, 0). Zoom in on it with the mouse wheel and draw a lasso round
-   it. Save the selection as `hyades`.
+   stars round (0, 0). Hold Shift and drag a rectangle round it to zoom in, then
+   draw a lasso round it. Save the selection as `hyades`.
 5. Type `campo` in the name field and press **Invertir** under **Combinar**.
    Press Escape to clear the lasso.
 6. Under **Gráfico 1**, set **Eje Y** to `g_abs`. Its name marks it as a
    magnitude, so bright stars sit at the top.
-7. Set the histogram's **Columna** to `parallax` and read the `hyades` and
-   `campo` lines of `parallax` in the column statistics.
+7. Scroll to **Histograma**, set its **Columna** to `parallax` and read the
+   `hyades` and `campo` lines of `parallax` in the column statistics.
 8. Press **Expresiones**. Under **Columnas calculadas**, add three columns with
    the **Unidad** `km/s`: `U`, `V` and `W`. Their **Expresión** is:
 
@@ -62,9 +62,8 @@ The `hyades` selection's Galactic velocity relative to the Sun has medians near
 U = −42, V = −19 and W = −1 km/s. The means are near −40, −19 and −0.5 km/s,
 because the lasso also takes some field stars.
 
-The workflow test takes 71 actions and about 54 s. The query takes 17 s, 36 of
-the actions are wheel notches to reach the clump, and 13 add the three velocity
-columns.
+The workflow test takes 41 actions and about 38 s. The query takes 19 s, and 13
+actions add the three velocity columns.
 
 ## Not in skytable
 

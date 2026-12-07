@@ -69,10 +69,12 @@ flowchart LR
    pairs of varying numeric columns that are not errors or identifiers. The
    histogram starts on the first plot's vertical column.
 4. [`Values`](../crates/app/src/document/series.rs) hold one column as `f64` and
-   fit a [`Scale`](../crates/core/src/plot/scale.rs) to it. A `Series` holds the
-   values of one plot's two columns, and the histogram holds the values of its
-   one column. A scale maps its `start` to the left or top edge, so an axis runs
-   in either direction: magnitude grows downward and right ascension grows
+   fit two [`Scale`](../crates/core/src/plot/scale.rs)s to it: `full` covers
+   every value and `central` covers the 0.1 to 99.9 percentile range. A new view
+   starts at `central`, and **Vista completa** goes to `full`. A `Series` holds
+   the values of one plot's two columns, and the histogram holds the values of
+   its one column. A scale maps its `start` to the left or top edge, so an axis
+   runs in either direction: magnitude grows downward and right ascension grows
    leftward. Right ascension is periodic. When its values leave a wider gap
    inside the circle than across 0°, [`unwrap`](../crates/core/src/plot/wrap.rs)
    adds 360° to the angles below that gap, so a region that crosses 0° is
@@ -88,15 +90,17 @@ flowchart LR
    and one side panel.
 6. Each plot asks its document for a
    [raster](../crates/app/src/document/raster.rs) at its size in device pixels.
-   The raster key is the series, the view, the size and the selection
-   generation. The raster builds a
+   The raster key is the series, the view, the size, the dot radius and the
+   selection generation. The raster builds a
    [`Density`](../crates/core/src/plot/density.rs), which stores the device
-   pixel of every row and the count of points per pixel. When only the
-   generation changed, it keeps the density and counts the selected rows per
-   pixel from the stored pixels. [`shade`](../crates/core/src/plot/shade.rs)
-   maps each count to a colour on a logarithmic ramp and mixes it towards the
-   highlight ramp by the selected share of the cell. Placing the rows and
-   shading run in parallel with `rayon`.
+   pixel of every row and the count of points per pixel. `with_dots` then gives
+   each pixel the counts of the densest pixel within the radius, one logical
+   pixel, so a lone row or a point mass shows as a dot. When only the generation
+   changed, it keeps the density and counts the selected rows per pixel from the
+   stored pixels. [`shade`](../crates/core/src/plot/shade.rs) maps each count to
+   a colour on a logarithmic ramp and mixes it towards the highlight ramp by the
+   selected share of the cell. Placing the rows and shading run in parallel with
+   `rayon`.
 7. The [scatter plot](../crates/app/src/plot/scatter.rs) paints the newest
    image, then its [axes](../crates/app/src/plot/axes.rs) with
    [ticks](../crates/core/src/plot/ticks.rs), then the lasso being drawn. While
@@ -109,14 +113,23 @@ flowchart LR
    row in each bin, and the rows without a finite value. Rows outside the span
    are not counted, so a zoom bins only the rows in view.
    [`Counts`](../crates/core/src/plot/counts.rs) maps a count to a bar height,
-   linear from zero or logarithmic from one row, and picks whole-row ticks. The
-   [histogram pane](../crates/app/src/plot/histogram.rs) paints the bars with
-   quads. While new bins are counted, it draws the previous bins at their own
-   edges. Above the bars, the count of rows without a value takes the longest
-   wording that fits beside the axis title or the legend.
+   linear from zero or logarithmic from one row, and picks whole-row ticks.
+   `with_room` raises the top of the axis so a band stays free for the fit's
+   note. The same background job fits a
+   [`Gaussian`](../crates/core/src/plot/fit.rs) to the counts of the selection,
+   or of all rows without one, by Levenberg-Marquardt least squares started from
+   the moments. The [histogram pane](../crates/app/src/plot/histogram.rs) builds
+   one `Shape` of bars, outline, fitted curve and note, paints the bars with
+   quads and the lines with paths, and the PNG export draws the same `Shape`.
+   While new bins are counted, it draws the previous bins at their own edges.
+   Above the bars, the count of rows without a value takes the longest wording
+   that fits beside the axis title or the legend.
 9. [`plot/mod.rs`](../crates/app/src/plot/mod.rs) builds the frame that the
-   plots and the histogram share: the header with its title, zoom and full-view
-   buttons, the drawing area and its mouse listeners.
+   plots and the histogram share: the header with its title, zoom, full-view and
+   **Zoom** tool buttons, the drawing area and its mouse listeners.
+   [`Ranges`](../crates/app/src/plot/range.rs) holds the typed minimum and
+   maximum of each axis. It rewrites the fields when the view changes and sets
+   the view when Enter applies them.
 
 ## Work off the UI thread
 
@@ -153,9 +166,13 @@ that layer's rows and a swatch of its colour.
 
 Each painted frame registers the mouse listeners of the plots and the histogram.
 A press inside a plot starts a lasso, and a press inside the histogram starts a
-range. Each drag reports a point as a fraction of the drawing area. Events that
-arrive between two frames reach the same listeners, so a fast drag loses no
-points. A new lasso or range clears the one before it.
+range, once the pointer has moved four pixels, so a click or a double click
+leaves the selection as it is. Each drag reports a point as a fraction of the
+drawing area. Events that arrive between two frames reach the same listeners, so
+a fast drag loses no points. A new lasso or range clears the one before it. A
+press with Shift held, or with the pane's **Zoom** tool on, draws a box instead,
+kept in the pane's `Pointer`. Its release calls the document's `zoom_to` with
+the box's corners and selects no rows. A double press calls `reset_view`.
 [`gesture.rs`](../crates/app/src/document/gesture.rs) holds the strokes, zoom
 and pan of both kinds of pane.
 
