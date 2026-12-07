@@ -123,10 +123,8 @@ impl Document {
     }
 
     fn filtered(&mut self, cx: &mut Context<Self>) {
-        self.revision += 1;
-        self.refresh(cx);
-        self.apply_selection(cx);
-        self.relist(cx);
-        cx.notify();
+        self.reshow_saved();
+        self.apply_scope(cx);
+        self.rescope(cx);
     }
 }

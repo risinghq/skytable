@@ -86,16 +86,19 @@ pub fn render(
         .font_weight(FontWeight::SEMIBOLD)
         .child(document.data.name.clone());
 
-    let only_selected = {
+    let only_selected = checkbox("only-selected", text::ONLY_SELECTED, only);
+    let only_selected = if selecting || only {
         let doc = doc.clone();
 
-        checkbox("only-selected", text::ONLY_SELECTED, only).on_click(move |_, _, cx| {
+        only_selected.on_click(move |_, _, cx| {
             doc.update(cx, |document, cx| document.set_only_selected(!only, cx));
         })
+    } else {
+        disabled(only_selected, text::NO_ROWS_SELECTED)
     };
 
     let clear = button("clear", text::CLEAR_SELECTION);
-    let clear = if selecting {
+    let clear = if selecting || only {
         let doc = doc.clone();
 
         clear.on_click(move |_, _, cx| {
@@ -138,8 +141,8 @@ pub fn render(
                 .when(selecting, |status| status.font_weight(FontWeight::SEMIBOLD))
                 .child(status),
         )
-        .child(only_selected)
-        .child(clear)
+        .child(only_selected.debug_selector(|| "only-selected".into()))
+        .child(clear.debug_selector(|| "clear".into()))
         .child(expressions)
         .child(settings)
         .child(export);

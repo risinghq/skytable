@@ -2,6 +2,7 @@ mod archive;
 mod crossmatch;
 mod export;
 mod expression;
+mod selection;
 
 use std::io::ErrorKind;
 
@@ -13,6 +14,7 @@ pub use archive::*;
 pub use crossmatch::*;
 pub use export::*;
 pub use expression::*;
+pub use selection::*;
 
 const GROUP_SEPARATOR: char = '\u{a0}';
 
@@ -39,17 +41,6 @@ pub fn rows(rows: usize) -> String {
         1 => "1 fila".into(),
         n => format!("{} filas", count(n)),
     }
-}
-
-pub fn selected(selected: usize, total: usize) -> String {
-    match selected {
-        1 => format!("1 de {} seleccionada", rows(total)),
-        n => format!("{} de {} seleccionadas", count(n), rows(total)),
-    }
-}
-
-pub fn selection_name(number: usize) -> String {
-    format!("Selección {number}")
 }
 
 pub fn plot_title(table: &Table, axes: Axes) -> String {
@@ -104,14 +95,6 @@ pub fn close_table(name: &str) -> String {
     format!("Cerrar {name}")
 }
 
-pub fn restore_selection(name: &str) -> String {
-    format!("Restaurar «{name}»")
-}
-
-pub fn delete_selection(name: &str) -> String {
-    format!("Eliminar «{name}»")
-}
-
 pub fn loading(name: &str) -> String {
     format!("Cargando {name}…")
 }
@@ -156,13 +139,6 @@ pub const TOOLBAR: &str = "Barra de herramientas";
 
 pub const TABLES: &str = "Tablas";
 pub const NO_TABLES: &str = "Ninguna tabla abierta.";
-pub const SELECTIONS: &str = "Selecciones guardadas";
-pub const NO_SELECTIONS: &str = "Seleccione filas y guárdelas con un nombre para volver a ellas.";
-pub const SELECTION_NAME: &str = "Nombre de la selección";
-pub const SAVE_SELECTION: &str = "Guardar selección";
-pub const SAVE_DISABLED: &str = "Seleccione filas antes de guardar";
-pub const CLEAR_SELECTION: &str = "Limpiar selección";
-pub const ONLY_SELECTED: &str = "Solo la selección";
 pub const PLOTS: &str = "Gráficos";
 pub const PLOT_SETTINGS: &str = "Ajustes de gráficos";
 pub const CLOSE_SETTINGS: &str = "Cerrar ajustes";
@@ -196,7 +172,6 @@ pub const SCROLL_COLUMNS: &str = "Desplazar las columnas";
 pub const ROW_NUMBER: &str = "Fila";
 pub const MISSING: &str = "—";
 pub const MISSING_LABEL: &str = "sin valor";
-pub const NO_ROWS_SELECTED: &str = "No hay filas seleccionadas.";
 
 pub const COLUMNS: &str = "Columnas";
 pub const COLUMN: &str = "Columna";
@@ -207,7 +182,6 @@ pub const MEAN: &str = "Media";
 pub const MEDIAN: &str = "Mediana";
 pub const STD_DEV: &str = "Desv. típ.";
 pub const MISSING_COUNT: &str = "Vacíos";
-pub const SELECTED_ROWS: &str = "Selección";
 pub const COMPUTING: &str = "calculando…";
 
 #[cfg(test)]

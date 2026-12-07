@@ -3,13 +3,13 @@ use std::io::BufWriter;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use gpui::{AppContext, Context};
+use gpui::{AppContext, Context, Task};
 use skytable_core::figure::{self, Figure};
 use skytable_core::fits::{self, WriteError};
 use skytable_core::table::visible;
 use skytable_core::{ecsv, save};
 
-use super::Document;
+use super::{Document, Loaded};
 use crate::timing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,34 +64,57 @@ impl Document {
         if self.data.table.columns().is_empty() {
             return;
         }
-
-        let only = match subset {
-            Subset::All => None,
-            Subset::Filtered => match self.filter.shown() {
-                Some(passed) => Some(passed.clone()),
-                None => return,
-            },
-            Subset::Selected if self.selection.is_empty() => return,
-            Subset::Selected => Some(self.selection.clone()),
+        let Some(listed) = self.listed(subset) else {
+            return;
         };
-
         let data = self.data.clone();
-        let order = self.order.clone();
 
         self.write(path, cx, move |out| {
             let table = &data.table;
-            let listed = visible(
-                table.rows(),
-                order.as_deref().map(Vec::as_slice),
-                only.as_deref(),
-            );
-            let rows: Vec<usize> = listed.into_iter().map(|row| row as usize).collect();
+            let rows: Vec<usize> = listed().into_iter().map(|row| row as usize).collect();
 
             match format {
                 Format::Fits => fits::write(table, &rows, out),
                 Format::Csv => Ok(ecsv::write(table, &rows, out)?),
             }
         });
+    }
+
+    pub fn copy(
+        &self,
+        subset: Subset,
+        name: String,
+        cx: &mut Context<Self>,
+    ) -> Option<Task<Loaded>> {
+        let listed = self.listed(subset)?;
+        let data = self.data.clone();
+
+        Some(cx.background_spawn(async move {
+            let start = Instant::now();
+            let rows = listed();
+            let table = data.table.take(&rows);
+
+            timing::report(format_args!(
+                "copy {} of {} rows into a new table: {:.1} ms",
+                rows.len(),
+                data.table.rows(),
+                timing::ms(start.elapsed()),
+            ));
+            Loaded::new(name, table, data.truncated)
+        }))
+    }
+
+    fn listed(&self, subset: Subset) -> Option<impl FnOnce() -> Vec<u32> + Send + 'static> {
+        let only = match subset {
+            Subset::All => None,
+            Subset::Filtered => Some(self.filter.shown()?.clone()),
+            Subset::Selected if self.selection.is_empty() => return None,
+            Subset::Selected => Some(self.selection.clone()),
+        };
+        let total = self.total();
+        let order = self.order.clone();
+
+        Some(move || visible(total, order.as_deref().map(Vec::as_slice), only.as_deref()))
     }
 
     pub fn export_plot(

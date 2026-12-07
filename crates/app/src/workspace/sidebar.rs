@@ -4,9 +4,9 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, px,
 };
 
-use super::{SIDEBAR_WIDTHS, Workspace};
+use super::{SIDEBAR_WIDTHS, Workspace, selections};
 use crate::document::Document;
-use crate::widgets::{disabled, icon_button, primary_button, tooltip};
+use crate::widgets::icon_button;
 use crate::{text, theme};
 
 pub fn render(
@@ -28,7 +28,12 @@ pub fn render(
         let close = icon_button(("close-table", index), "×", text::close_table(&data.name))
             .on_click(cx.listener(move |this, _, window, cx| this.close(index, window, cx)));
 
-        row(select, close)
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(select.flex_1().min_w_0())
+            .child(close)
     });
 
     let loading = workspace.loading.iter().map(|loading| {
@@ -68,88 +73,11 @@ pub fn render(
             sidebar
                 .child(div().h(px(16.0)))
                 .child(heading(text::SELECTIONS))
-                .child(selections(workspace, doc, cx))
+                .child(selections::render(workspace, doc, cx))
         })
 }
 
-fn selections(
-    workspace: &Workspace,
-    doc: &Entity<Document>,
-    cx: &Context<Workspace>,
-) -> impl IntoElement {
-    let document = doc.read(cx);
-    let total = document.total();
-
-    let save = primary_button("save-selection", text::SAVE_SELECTION);
-    let save = if document.selection.is_empty() {
-        disabled(save, text::SAVE_DISABLED).tooltip(tooltip(text::SAVE_DISABLED))
-    } else {
-        save.on_click(cx.listener(|this, _, _, cx| this.save(cx)))
-    };
-
-    let saved = document.saved.iter().enumerate().map(|(index, saved)| {
-        let restore = {
-            let doc = doc.clone();
-            move |_: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut gpui::App| {
-                doc.update(cx, |document, cx| document.restore(index, cx));
-            }
-        };
-        let delete = {
-            let doc = doc.clone();
-            move |_: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut gpui::App| {
-                doc.update(cx, |document, cx| document.delete(index, cx));
-            }
-        };
-        let active = *saved.selection == *document.selection;
-
-        let select = item(
-            ("saved", index),
-            saved.name.clone(),
-            text::selected(saved.selection.count(), total),
-            active,
-        )
-        .aria_description(text::restore_selection(&saved.name))
-        .tooltip(tooltip(text::restore_selection(&saved.name)))
-        .on_click(restore);
-        let remove = icon_button(
-            ("delete-saved", index),
-            "×",
-            text::delete_selection(&saved.name),
-        )
-        .on_click(delete);
-
-        row(
-            select.debug_selector(move || format!("saved-{index}")),
-            remove.debug_selector(move || format!("delete-saved-{index}")),
-        )
-    });
-
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(4.0))
-        .child(
-            div()
-                .debug_selector(|| "selection-name".into())
-                .child(workspace.name.clone()),
-        )
-        .child(save.debug_selector(|| "save-selection".into()))
-        .when(document.saved.is_empty(), |list| {
-            list.child(note(text::NO_SELECTIONS))
-        })
-        .children(saved)
-}
-
-fn row(select: gpui::Stateful<Div>, action: gpui::Stateful<Div>) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(4.0))
-        .child(select.flex_1().min_w_0())
-        .child(action)
-}
-
-fn item(
+pub(super) fn item(
     id: impl Into<gpui::ElementId>,
     name: impl Into<SharedString>,
     detail: impl Into<SharedString>,
@@ -204,7 +132,7 @@ fn item(
         )
 }
 
-fn heading(title: &'static str) -> impl IntoElement {
+pub(super) fn heading(title: &'static str) -> impl IntoElement {
     div()
         .id(title)
         .role(Role::Heading)
@@ -216,7 +144,7 @@ fn heading(title: &'static str) -> impl IntoElement {
         .child(title)
 }
 
-fn note(content: &'static str) -> impl IntoElement {
+pub(super) fn note(content: &'static str) -> impl IntoElement {
     div()
         .px(px(8.0))
         .text_size(theme::TEXT_SMALL)

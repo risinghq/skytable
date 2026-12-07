@@ -2,16 +2,16 @@ use std::path::{Path, PathBuf};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
-    StatefulInteractiveElement, Styled, Window, div, px,
+    AnyElement, AppContext, Context, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Role, StatefulInteractiveElement, Styled, Window, div, px,
 };
 use rfd::AsyncFileDialog;
 
 use super::panel::{error, hint, label, panel};
-use super::{PANES, Workspace};
+use super::{Loading, PANES, Workspace};
 use crate::document::{Document, Format, Outcome, Pane, Subset};
 use crate::plot::Sketch;
-use crate::widgets::{button, disabled, icon_button, primary_button, radio};
+use crate::widgets::{button, disabled, icon_button, primary_button, radio, tooltip};
 use crate::{text, theme};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,11 +49,7 @@ impl Workspace {
         let format = self.export.format;
         let subset = self.subset(document);
         let extension = format.extension();
-        let name = format!(
-            "{}-{}.{extension}",
-            stem(&document.data.name),
-            suffix(subset)
-        );
+        let name = document.data.file_name(suffix(subset), extension);
         let filter = match format {
             Format::Fits => text::FITS_TABLES,
             Format::Csv => text::CSV_TABLES,
@@ -79,6 +75,46 @@ impl Workspace {
         .detach();
     }
 
+    fn create_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.document().cloned() else {
+            return;
+        };
+
+        let document = doc.read(cx);
+        let subset = self.subset(document);
+        let stem = &document.data.stem;
+        let whole = document
+            .picked_saved()
+            .filter(|saved| saved.shown.count() == saved.selection.count());
+        let name = match (subset, whole) {
+            (Subset::Selected, Some(saved)) => format!("{stem}-{}", saved.name),
+            _ => format!("{stem}-{}", suffix(subset)),
+        };
+        let Some(job) = doc.update(cx, |document, cx| document.copy(subset, name.clone(), cx))
+        else {
+            return;
+        };
+
+        self.loads += 1;
+        let id = self.loads;
+        self.loading.push(Loading { id, name });
+        cx.notify();
+
+        cx.spawn_in(window, async move |this, cx| {
+            let loaded = job.await;
+
+            this.update_in(cx, |this, window, cx| {
+                this.loading.retain(|loading| loading.id != id);
+
+                let retired = this.retired.clone();
+                let doc = cx.new(|_| Document::new(loaded, retired));
+                this.add(doc, window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn export_plot(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.document().cloned() else {
             return;
@@ -88,7 +124,7 @@ impl Workspace {
         let Some(sketch) = Sketch::new(document, pane) else {
             return;
         };
-        let name = format!("{}-{}.png", stem(&document.data.name), pane_suffix(pane));
+        let name = document.data.file_name(&pane_suffix(pane), "png");
 
         let picked = AsyncFileDialog::new()
             .set_title(text::EXPORT_PLOT_TITLE)
@@ -192,7 +228,7 @@ fn table_section(
             Subset::Filtered => text::subset_filtered(rows),
             Subset::Selected => text::subset_selected(rows),
         };
-        let choice = radio(id, label, subset == option);
+        let choice = radio(id, label, subset == option).debug_selector(move || id.into());
 
         match (rows, option) {
             (Some(_), _) => choice.on_click(cx.listener(move |this, _, _, cx| {
@@ -208,14 +244,27 @@ fn table_section(
         .child(subset_option("subset-filtered", Subset::Filtered))
         .child(subset_option("subset-selected", Subset::Selected));
 
-    let button = primary_button("export-table", text::EXPORT_TABLE_BUTTON);
+    let export = primary_button("export-table", text::EXPORT_TABLE_BUTTON);
+    let create =
+        button("create-table", text::CREATE_TABLE).debug_selector(|| "create-table".into());
     let empty = document.data.table.columns().is_empty();
-    let export = if empty {
-        disabled(button, text::NO_COLUMNS)
+    let (export, create) = if empty {
+        (
+            disabled(export, text::NO_COLUMNS),
+            disabled(create, text::NO_COLUMNS),
+        )
     } else {
-        button.on_click(cx.listener(|this, _, window, cx| {
-            this.export_table(window, cx);
-        }))
+        (
+            export.on_click(cx.listener(|this, _, window, cx| {
+                this.export_table(window, cx);
+            })),
+            create
+                .aria_description(text::CREATE_TABLE_HINT)
+                .tooltip(tooltip(text::CREATE_TABLE_HINT))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.create_table(window, cx);
+                })),
+        )
     };
 
     div()
@@ -229,7 +278,14 @@ fn table_section(
         ))
         .child(formats)
         .child(subsets)
-        .child(div().flex().child(export))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(8.0))
+                .child(export)
+                .child(create),
+        )
         .when(empty, |section| section.child(hint(text::NO_COLUMNS)))
         .into_any_element()
 }
@@ -296,12 +352,6 @@ fn heading(id: &'static str, title: &'static str, detail: &'static str) -> impl 
                 .child(title),
         )
         .child(hint(detail))
-}
-
-fn stem(name: &str) -> String {
-    Path::new(name)
-        .file_stem()
-        .map_or_else(|| name.to_string(), |stem| stem.to_string_lossy().into())
 }
 
 fn suffix(subset: Subset) -> &'static str {

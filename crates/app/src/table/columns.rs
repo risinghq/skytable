@@ -6,6 +6,7 @@ use gpui::{
 use skytable_core::table::{Stats, rounded};
 
 use crate::document::Document;
+use crate::theme::Ink;
 use crate::{text, theme};
 
 const UNIT: Pixels = px(64.0);
@@ -16,7 +17,6 @@ const NAME: Pixels = px(96.0);
 pub fn columns(doc: &Entity<Document>, cx: &App) -> AnyElement {
     let document = doc.read(cx);
     let count = document.data.table.columns().len();
-    let selecting = !document.selection.is_empty();
 
     let header = line(
         cell(NAME, text::COLUMN).flex_1().min_w(NAME).text_left(),
@@ -42,44 +42,40 @@ pub fn columns(doc: &Entity<Document>, cx: &App) -> AnyElement {
         uniform_list("column-list", count, move |range, _, cx| {
             let document = doc.read(cx);
             let table = &document.data.table;
-            let selected = document.selected_stats.clone();
+            let layers = document.layers.clone();
 
             range
                 .map(|index| {
                     let column = &table.columns()[index];
                     let unit = column.unit.clone().unwrap_or_default();
-                    let all = document.shown_stats(index);
 
-                    let first = line(
-                        cell(NAME, column.name.clone())
+                    let name = cell(NAME, column.name.clone())
+                        .flex_1()
+                        .min_w(NAME)
+                        .text_left()
+                        .font_weight(FontWeight::SEMIBOLD);
+                    let first =
+                        summary(name, cell(UNIT, unit), document.shown_stats(index)).h(theme::ROW);
+
+                    let rest = layers.iter().map(|layer| {
+                        let label = div()
+                            .flex()
                             .flex_1()
                             .min_w(NAME)
-                            .text_left()
-                            .font_weight(FontWeight::SEMIBOLD),
-                        figures(cell(UNIT, unit).text_left(), all),
-                    )
-                    .h(theme::ROW);
-
-                    let second = selecting.then(|| {
-                        let label = cell(NAME, text::SELECTED_ROWS)
-                            .flex_1()
-                            .min_w(NAME)
-                            .text_left()
+                            .items_center()
+                            .gap(px(6.0))
                             .pl(px(16.0))
-                            .text_color(theme::accent());
-                        let stats = selected.as_ref().and_then(|stats| stats.get(index));
+                            .child(div().flex_none().size(px(8.0)).bg(layer.ink.solid()))
+                            .child(cell(px(0.0), layer.name.clone()).flex_1().text_left());
+                        let stats = document
+                            .stats_of(&layer.rows)
+                            .and_then(|stats| stats.get(index));
 
-                        match stats {
-                            Some(stats) => line(label, figures(cell(UNIT, ""), stats)),
-                            None => line(
-                                label,
-                                [cell(px(0.0), text::COMPUTING)
-                                    .flex_1()
-                                    .text_color(theme::neutral(11))],
-                            ),
-                        }
-                        .h(theme::ROW)
-                        .bg(theme::accent_soft())
+                        summary(label, cell(UNIT, ""), stats)
+                            .h(theme::ROW)
+                            .when(layer.ink == Ink::Selection, |line| {
+                                line.bg(theme::accent_soft())
+                            })
                     });
 
                     div()
@@ -93,7 +89,7 @@ pub fn columns(doc: &Entity<Document>, cx: &App) -> AnyElement {
                         .border_b_1()
                         .border_color(theme::neutral(3))
                         .child(first)
-                        .children(second)
+                        .children(rest)
                 })
                 .collect()
         })
@@ -117,6 +113,18 @@ pub fn columns(doc: &Entity<Document>, cx: &App) -> AnyElement {
         .child(header)
         .child(list)
         .into_any_element()
+}
+
+fn summary(name: Div, unit: Div, stats: Option<&Stats>) -> Div {
+    match stats {
+        Some(stats) => line(name, figures(unit, stats)),
+        None => line(
+            name,
+            [cell(px(0.0), text::COMPUTING)
+                .flex_1()
+                .text_color(theme::neutral(11))],
+        ),
+    }
 }
 
 fn figures(unit: Div, stats: &Stats) -> [Div; 7] {

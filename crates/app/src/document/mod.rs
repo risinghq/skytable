@@ -7,7 +7,9 @@ mod histogram;
 mod plots;
 mod raster;
 mod scope;
+mod selections;
 mod series;
+mod summary;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -25,9 +27,11 @@ pub use gesture::{Pane, Stroke};
 pub use histogram::{BINS, HistogramPlot};
 pub use plots::Plot;
 pub use scope::{Calculated, Dependent, Problem};
+pub use selections::{Combine, Layer, Saved};
 pub use series::{Series, Source, Values};
 
-use crate::{text, timing};
+use crate::timing;
+use summary::Summaries;
 
 pub type Fraction = (f64, f64);
 
@@ -77,11 +81,6 @@ impl Rows {
     }
 }
 
-pub struct Saved {
-    pub name: String,
-    pub selection: Arc<Selection>,
-}
-
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Position {
     pub top: f64,
@@ -94,10 +93,11 @@ pub struct Document {
     pub data: Arc<Dataset>,
     pub selection: Arc<Selection>,
     pub generation: u64,
-    pub selected_stats: Option<Arc<Vec<Stats>>>,
+    pub layers: Arc<Vec<Layer>>,
     pub saved: Vec<Saved>,
     pub sort: Option<(usize, Direction)>,
     pub only_selected: bool,
+    pub scope: Option<Arc<Selection>>,
     pub rows: Rows,
     pub position: Position,
     pub plots: Vec<Plot>,
@@ -108,6 +108,9 @@ pub struct Document {
     pub export: Export,
     revision: u64,
     picked: Arc<Selection>,
+    scoped: Arc<Selection>,
+    operands: [Option<usize>; 2],
+    summaries: Summaries,
     order: Option<Arc<Vec<u32>>>,
     retired: Retired,
     select_request: u64,
@@ -135,10 +138,11 @@ impl Document {
             data: dataset,
             selection: Arc::default(),
             generation: 0,
-            selected_stats: None,
+            layers: Arc::default(),
             saved: Vec::new(),
             sort: None,
             only_selected: false,
+            scope: None,
             position: Position::default(),
             plots,
             histogram,
@@ -148,6 +152,9 @@ impl Document {
             export: Export::default(),
             revision: 0,
             picked: Arc::default(),
+            scoped: Arc::default(),
+            operands: [None; 2],
+            summaries: Summaries::default(),
             order: None,
             retired,
             select_request: 0,
@@ -160,20 +167,41 @@ impl Document {
         self.data.table.rows()
     }
 
+    pub fn shown(&self) -> Option<&Arc<Selection>> {
+        if self.only_selected {
+            self.scope.as_ref()
+        } else {
+            self.filter.shown()
+        }
+    }
+
     pub fn source(&self) -> Source {
         Source {
             data: self.data.clone(),
-            filter: self.filter.shown().cloned(),
+            rows: self.shown().cloned(),
             revision: self.revision,
         }
     }
 
-    pub fn shown_stats(&self, column: usize) -> &Stats {
+    pub fn shown_stats(&self, column: usize) -> Option<&Stats> {
+        if self.only_selected {
+            let scope = self.scope.as_ref()?;
+            return self.stats_of(scope)?.get(column);
+        }
+
         self.filter
             .shown()
             .and(self.filter.stats.as_ref())
             .and_then(|stats| stats.get(column))
-            .unwrap_or(&self.data.stats[column])
+            .or(self.data.stats.get(column))
+    }
+
+    pub fn selection_is_scope(&self) -> bool {
+        self.only_selected
+            && self
+                .scope
+                .as_ref()
+                .is_some_and(|scope| Arc::ptr_eq(scope, &self.selection))
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -193,27 +221,45 @@ impl Document {
     }
 
     pub fn set_selection(&mut self, selection: Arc<Selection>, cx: &mut Context<Self>) {
-        self.select(selection, cx);
+        let scoping = self.only_selected;
 
-        if self.only_selected {
-            self.relist(cx);
+        if selection.is_empty() {
+            self.only_selected = false;
+        } else if scoping {
+            self.scoped = selection.clone();
+        }
+        self.picked = selection;
+
+        if scoping {
+            self.apply_scope(cx);
+            self.rescope(cx);
+        } else {
+            self.apply_selection(cx);
         }
     }
 
-    fn select(&mut self, picked: Arc<Selection>, cx: &mut Context<Self>) {
-        self.picked = picked;
-        self.apply_selection(cx);
+    fn apply_selection(&mut self, cx: &mut Context<Self>) {
+        self.selection = self.under_filter(&self.picked);
+        self.relayer(cx);
     }
 
-    fn apply_selection(&mut self, cx: &mut Context<Self>) {
-        self.selection = match self.filter.shown() {
-            Some(passed) if !self.picked.is_empty() => Arc::new(self.picked.intersection(passed)),
-            _ => self.picked.clone(),
+    fn apply_scope(&mut self, cx: &mut Context<Self>) {
+        self.selection = self.under_filter(&self.picked);
+        self.scope = if !self.only_selected {
+            None
+        } else if Arc::ptr_eq(&self.scoped, &self.picked) {
+            Some(self.selection.clone())
+        } else {
+            Some(self.under_filter(&self.scoped))
         };
-        self.generation += 1;
-        self.selected_stats = None;
 
-        self.summarise(cx);
+        self.relayer(cx);
+    }
+
+    fn rescope(&mut self, cx: &mut Context<Self>) {
+        self.revision += 1;
+        self.refresh(cx);
+        self.relist(cx);
         cx.notify();
     }
 
@@ -222,44 +268,9 @@ impl Document {
         self.position.cursor = None;
         self.position.anchor = None;
 
-        if !self.picked.is_empty() {
+        if !self.picked.is_empty() || self.only_selected {
             self.set_selection(Arc::default(), cx);
         }
-    }
-
-    fn summarise(&mut self, cx: &mut Context<Self>) {
-        if self.selection.is_empty() {
-            return;
-        }
-
-        let generation = self.generation;
-        let data = self.data.clone();
-        let selection = self.selection.clone();
-
-        let job = cx.background_spawn(async move {
-            let start = Instant::now();
-            let stats = data.table.stats(Some(&selection));
-
-            timing::report(format_args!(
-                "statistics of {} selected rows: {:.1} ms",
-                selection.count(),
-                timing::ms(start.elapsed()),
-            ));
-            stats
-        });
-
-        cx.spawn(async move |this, cx| {
-            let stats = job.await;
-
-            this.update(cx, |this, cx| {
-                if this.generation == generation {
-                    this.selected_stats = Some(Arc::new(stats));
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
     }
 
     pub fn sort_by(&mut self, column: usize, cx: &mut Context<Self>) {
@@ -321,9 +332,14 @@ impl Document {
     }
 
     pub fn set_only_selected(&mut self, only: bool, cx: &mut Context<Self>) {
+        if only == self.only_selected || (only && self.selection.is_empty()) {
+            return;
+        }
+
         self.only_selected = only;
-        self.relist(cx);
-        cx.notify();
+        self.scoped = self.picked.clone();
+        self.apply_scope(cx);
+        self.rescope(cx);
     }
 
     fn relist(&mut self, cx: &mut Context<Self>) {
@@ -332,12 +348,7 @@ impl Document {
         let total = self.total();
         let order = self.order.clone();
 
-        let only = if self.only_selected {
-            Some(self.selection.clone())
-        } else {
-            self.filter.shown().cloned()
-        };
-        let Some(only) = only else {
+        let Some(only) = self.shown().cloned() else {
             self.show(order.map_or(Rows::All(total), Rows::Listed));
             return;
         };
@@ -392,48 +403,13 @@ impl Document {
         }
 
         self.select_request += 1;
-        self.select(Arc::new(selection), cx);
+        self.picked = Arc::new(selection);
+        self.apply_selection(cx);
     }
 
     pub fn scroll_to(&mut self, top: f64, left: f32, cx: &mut Context<Self>) {
         self.position.top = top;
         self.position.left = left;
         cx.notify();
-    }
-
-    pub fn save(&mut self, name: &str, cx: &mut Context<Self>) {
-        if self.selection.is_empty() {
-            return;
-        }
-
-        let name = match name.trim() {
-            "" => text::selection_name(self.saved.len() + 1),
-            name => name.to_string(),
-        };
-
-        match self.saved.iter_mut().find(|saved| saved.name == name) {
-            Some(saved) => saved.selection = self.selection.clone(),
-            None => self.saved.push(Saved {
-                name,
-                selection: self.selection.clone(),
-            }),
-        }
-
-        cx.notify();
-    }
-
-    pub fn restore(&mut self, index: usize, cx: &mut Context<Self>) {
-        if let Some(saved) = self.saved.get(index) {
-            let selection = saved.selection.clone();
-            self.select_request += 1;
-            self.set_selection(selection, cx);
-        }
-    }
-
-    pub fn delete(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index < self.saved.len() {
-            self.saved.remove(index);
-            cx.notify();
-        }
     }
 }

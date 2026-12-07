@@ -4,6 +4,7 @@ mod export;
 mod expressions;
 mod menu;
 mod panel;
+mod selections;
 mod settings;
 mod sidebar;
 mod toolbar;
@@ -285,16 +286,6 @@ impl Workspace {
             self.active.min(self.tables.len().saturating_sub(1))
         };
         self.activate(active, window, cx);
-    }
-
-    fn save(&mut self, cx: &mut Context<Self>) {
-        let Some(doc) = self.document().cloned() else {
-            return;
-        };
-
-        let name = self.name.read(cx).text().to_string();
-        doc.update(cx, |document, cx| document.save(&name, cx));
-        self.name.update(cx, |name, cx| name.clear(cx));
     }
 
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {

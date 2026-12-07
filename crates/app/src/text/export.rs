@@ -21,6 +21,9 @@ pub const ROWS: &str = "Filas";
 pub const NO_FILTER: &str = "No hay ningún filtro activo.";
 pub const EXPORT_TABLE_BUTTON: &str = "Exportar tabla…";
 pub const EXPORT_TABLE_TITLE: &str = "Exportar la tabla";
+pub const CREATE_TABLE: &str = "Crear tabla";
+pub const CREATE_TABLE_HINT: &str =
+    "Abre estas filas como una tabla nueva, sin archivo, con las columnas calculadas.";
 pub const NO_COLUMNS: &str = "La tabla no tiene columnas numéricas que exportar.";
 
 pub const EXPORT_PLOTS: &str = "Gráficos";

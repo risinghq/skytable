@@ -81,6 +81,29 @@ pub fn highlight() -> Ramp {
     )
 }
 
+const SAVED_HUES: [f32; 6] = [40.0, 160.0, 340.0, 80.0, 200.0, 120.0];
+
+pub const SAVED_COLOURS: usize = SAVED_HUES.len();
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ink {
+    Selection,
+    Saved(usize),
+}
+
+impl Ink {
+    pub fn solid(self) -> Rgba {
+        match self {
+            Ink::Selection => accent(),
+            Ink::Saved(colour) => oklch(0.6, 0.15, saved_hue(colour)),
+        }
+    }
+}
+
+fn saved_hue(colour: usize) -> f32 {
+    SAVED_HUES[colour % SAVED_COLOURS]
+}
+
 pub fn tabular() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }

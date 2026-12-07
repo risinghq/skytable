@@ -18,7 +18,9 @@ const CONTEXT: &str = "Menu";
 const MENU_HEIGHT: f32 = 320.0;
 const AXES: usize = 4;
 
-pub const FIELDS: usize = AXES + 1 + Pick::COUNT;
+const OPERANDS: usize = 2;
+
+pub const FIELDS: usize = AXES + 1 + Pick::COUNT + OPERANDS;
 
 pub fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -34,6 +36,7 @@ pub enum Field {
     Axis(usize, Which),
     Histogram,
     Crossmatch(Pick),
+    Combine(usize),
 }
 
 impl Field {
@@ -42,6 +45,7 @@ impl Field {
             Field::Axis(plot, which) => plot * 2 + which as usize,
             Field::Histogram => AXES,
             Field::Crossmatch(pick) => AXES + 1 + pick.index(),
+            Field::Combine(slot) => AXES + 1 + Pick::COUNT + slot,
         }
     }
 }
@@ -162,6 +166,7 @@ impl Workspace {
                 }
             }
             Field::Crossmatch(pick) => self.pick(pick, index, cx),
+            Field::Combine(slot) => self.choose_operand(slot, index, cx),
         }
     }
 }

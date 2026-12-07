@@ -11,7 +11,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 #[derive(Clone)]
 pub struct Source {
     pub data: Arc<Dataset>,
-    pub filter: Option<Arc<Selection>>,
+    pub rows: Option<Arc<Selection>>,
     pub revision: u64,
 }
 
@@ -31,14 +31,14 @@ impl Values {
         let from = &source.data.table.columns()[column];
         let mut plain = from.values().into_owned();
 
-        let hidden = match &source.filter {
-            Some(filter) => {
-                for (value, &shown) in plain.iter_mut().zip(filter.mask()) {
+        let hidden = match &source.rows {
+            Some(rows) => {
+                for (value, &shown) in plain.iter_mut().zip(rows.mask()) {
                     if !shown {
                         *value = f64::NAN;
                     }
                 }
-                plain.len() - filter.count()
+                plain.len() - rows.count()
             }
             None => 0,
         };

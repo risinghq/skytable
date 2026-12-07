@@ -125,9 +125,10 @@ impl Document {
             self.forget(self.data.base + index, cx);
         }
 
+        self.summaries.clear();
+        self.apply_scope(cx);
         self.revision += 1;
         self.refresh(cx);
-        self.apply_selection(cx);
 
         if self.sort.is_some_and(|(column, _)| column >= changed) {
             self.order_by(cx);

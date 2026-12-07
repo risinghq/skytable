@@ -10,6 +10,7 @@ use crate::table::widths;
 
 pub struct Dataset {
     pub name: String,
+    pub stem: String,
     pub table: Table,
     pub stats: Vec<Stats>,
     pub truncated: bool,
@@ -24,12 +25,26 @@ impl Dataset {
 
         Self {
             name: self.name.clone(),
+            stem: self.stem.clone(),
             widths: widths(&table),
             stats,
             table,
             truncated: self.truncated,
             base: self.base,
         }
+    }
+
+    pub fn file_name(&self, suffix: &str, extension: &str) -> String {
+        let options = sanitize_filename::Options {
+            windows: true,
+            replacement: "_",
+            ..Default::default()
+        };
+
+        sanitize_filename::sanitize_with_options(
+            format!("{}-{suffix}.{extension}", self.stem),
+            options,
+        )
     }
 }
 
@@ -46,9 +61,13 @@ pub fn load(path: &Path, truncated: bool) -> Result<Loaded, ReadError> {
         || path.display().to_string(),
         |name| name.to_string_lossy().into(),
     );
+    let stem = path
+        .file_stem()
+        .map_or_else(|| name.clone(), |stem| stem.to_string_lossy().into());
 
-    Ok(Loaded::new(
+    Ok(Loaded::named(
         name,
+        stem,
         document.table,
         truncated || document.truncated,
     ))
@@ -56,8 +75,13 @@ pub fn load(path: &Path, truncated: bool) -> Result<Loaded, ReadError> {
 
 impl Loaded {
     pub fn new(name: String, table: Table, truncated: bool) -> Loaded {
+        Self::named(name.clone(), name, table, truncated)
+    }
+
+    fn named(name: String, stem: String, table: Table, truncated: bool) -> Loaded {
         let dataset = Arc::new(Dataset {
             name,
+            stem,
             stats: table.stats(None),
             widths: widths(&table),
             base: table.columns().len(),
@@ -67,7 +91,7 @@ impl Loaded {
 
         let source = Source {
             data: dataset.clone(),
-            filter: None,
+            rows: None,
             revision: 0,
         };
         let table = &dataset.table;
