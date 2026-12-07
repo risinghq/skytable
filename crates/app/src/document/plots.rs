@@ -1,14 +1,16 @@
 use std::sync::Arc;
 
 use gpui::{AppContext, Context};
-use skytable_core::plot::{Axes, Axis, View};
+use skytable_core::plot::{Axes, Axis, Projection, View};
 
 use super::raster::{self, Raster, RasterKey};
+use super::series::applied;
 use super::{Document, Fraction, Series, Which};
 
 pub struct Plot {
     pub axes: Axes,
     pub defaults: Axes,
+    pub projection: Projection,
     pub series: Option<Arc<Series>>,
     pub view: View,
     pub raster: Option<Raster>,
@@ -22,6 +24,7 @@ impl Plot {
         Self {
             axes,
             defaults: axes,
+            projection: Projection::Plane,
             view: series.central(axes),
             series: Some(Arc::new(series)),
             raster: None,
@@ -53,6 +56,23 @@ impl Document {
         self.set_axes(plot, axes, cx);
     }
 
+    /// Projects a sky plot onto the plane or an all-sky ellipse. A plot whose axes are not a
+    /// longitude and latitude pair keeps the choice for when they are.
+    pub fn set_projection(&mut self, plot: usize, projection: Projection, cx: &mut Context<Self>) {
+        let Some(state) = self.plots.get_mut(plot) else {
+            return;
+        };
+        if state.projection == projection {
+            return;
+        }
+
+        state.projection = projection;
+        state.lasso.clear();
+        cx.notify();
+
+        self.build_series(plot, false, cx);
+    }
+
     pub fn restore_axes(&mut self, plot: usize, cx: &mut Context<Self>) {
         if let Some(defaults) = self.plots.get(plot).map(|state| state.defaults) {
             self.set_axes(plot, defaults, cx);
@@ -61,18 +81,21 @@ impl Document {
 
     fn set_axes(&mut self, plot: usize, axes: Axes, cx: &mut Context<Self>) {
         let revision = self.revision;
+        let table = &self.data.table;
         let Some(state) = self.plots.get_mut(plot) else {
             return;
         };
 
+        let projection = applied(table, axes, state.projection);
+        let current = applied(table, state.axes, state.projection);
         let drawn = state
             .series
             .clone()
-            .filter(|series| series.draws(axes, revision));
+            .filter(|series| series.draws(axes, projection, revision));
         let building = state
             .series
             .as_ref()
-            .is_some_and(|series| !series.draws(state.axes, revision))
+            .is_some_and(|series| !series.draws(state.axes, current, revision))
             && state.axes.columns() == axes.columns();
         state.axes = axes;
         state.lasso.clear();
@@ -96,8 +119,8 @@ impl Document {
 
         state.request += 1;
         let request = state.request;
-        let axes = state.axes;
-        let job = cx.background_spawn(async move { Series::new(&source, axes) });
+        let (axes, projection) = (state.axes, state.projection);
+        let job = cx.background_spawn(async move { Series::new(&source, axes, projection) });
 
         cx.spawn(async move |this, cx| {
             let series = job.await;

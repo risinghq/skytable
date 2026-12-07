@@ -1,7 +1,8 @@
 use gpui::{App, Bounds, Entity, PathBuilder, Pixels, Window, point, px};
-use skytable_core::plot::View;
+use skytable_core::plot::{Projection, View};
 
 use super::axes::{self, Axis};
+use super::graticule;
 use crate::document::{Document, Fraction};
 use crate::{theme, timing};
 
@@ -33,6 +34,10 @@ pub fn paint(
         current.then(|| (raster.image.clone(), placed))
     });
 
+    if let Some(series) = &series {
+        paint_graticule(area, series.projection, view, window);
+    }
+
     if let Some((image, placed)) = image {
         window
             .paint_image(area, placed, Default::default(), image, 0, false)
@@ -40,12 +45,23 @@ pub fn paint(
     }
 
     if let Some(series) = &series {
+        let projection = series.projection;
         let x = Axis {
-            rulers: axes::rulers(view.x, axes::x_target(area.size.width.into()), &series.x),
+            rulers: axes::series_rulers(
+                projection,
+                view.x,
+                axes::x_target(area.size.width.into()),
+                &series.x,
+            ),
             title: &series.x.label,
         };
         let y = Axis {
-            rulers: axes::rulers(view.y, axes::y_target(area.size.height.into()), &series.y),
+            rulers: axes::series_rulers(
+                projection,
+                view.y,
+                axes::y_target(area.size.height.into()),
+                &series.y,
+            ),
             title: &series.y.label,
         };
 
@@ -56,6 +72,27 @@ pub fn paint(
         timing::drag_frame();
     }
     paint_lasso(area, &lasso, window);
+}
+
+fn paint_graticule(area: Bounds<Pixels>, projection: Projection, view: View, window: &mut Window) {
+    for run in graticule::lines(projection, view) {
+        let at = |&(fx, fy): &(f64, f64)| {
+            point(
+                area.left() + area.size.width * fx as f32,
+                area.top() + area.size.height * fy as f32,
+            )
+        };
+
+        let mut path = PathBuilder::stroke(px(1.0));
+        path.move_to(at(&run[0]));
+        for vertex in &run[1..] {
+            path.line_to(at(vertex));
+        }
+
+        if let Ok(path) = path.build() {
+            window.paint_path(path, theme::neutral(6));
+        }
+    }
 }
 
 fn placed(area: Bounds<Pixels>, view: View, drawn: View) -> Option<Bounds<Pixels>> {

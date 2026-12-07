@@ -1,5 +1,6 @@
 mod axes;
 mod figure;
+mod graticule;
 mod histogram;
 mod range;
 mod scatter;

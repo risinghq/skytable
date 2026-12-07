@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use skytable_core::fits::{self, ReadError};
-use skytable_core::plot::{Axes, Axis, defaults};
+use skytable_core::plot::{Axes, Axis, Projection, defaults};
 use skytable_core::table::{Stats, Table};
 
 use super::series::{Series, Source, Values};
@@ -100,7 +100,9 @@ impl Loaded {
         let table = &dataset.table;
         let axes = defaults(table).or_else(|| fallback(table));
         let plots = match axes {
-            Some(pair) => pair.map(|axes| Some((axes, Series::new(&source, axes)))),
+            Some(pair) => {
+                pair.map(|axes| Some((axes, Series::new(&source, axes, Projection::Plane))))
+            }
             None => [None, None],
         };
         let histogram = axes.map(|[first, _]| Values::new(&source, first.y.column));

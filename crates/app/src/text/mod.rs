@@ -181,6 +181,19 @@ pub const AXIS_X: &str = "Eje X";
 pub const AXIS_Y: &str = "Eje Y";
 pub const RESTORE_AXES: &str = "Restablecer ejes";
 
+pub const PROJECTION: &str = "Proyección";
+pub const PROJECTION_HINT: &str = "Dibuja el cielo entero en una elipse con una malla cada 30°. Las selecciones y el zoom actúan sobre la elipse.";
+
+pub fn projection(projection: skytable_core::plot::Projection) -> &'static str {
+    use skytable_core::plot::Projection;
+
+    match projection {
+        Projection::Plane => "Plana",
+        Projection::Mollweide => "Mollweide",
+        Projection::Aitoff => "Aitoff",
+    }
+}
+
 pub const HISTOGRAM: &str = "Histograma";
 pub const HISTOGRAM_HELP: &str = "Arrastre con el botón izquierdo para seleccionar un intervalo, con Mayús para acercarse a él y con el derecho para desplazar. Use la rueda para acercar y haga doble clic para ver todas las filas.";
 pub const COUNT_AXIS: &str = "Filas";

@@ -2,14 +2,15 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Role, StatefulInteractiveElement, Styled, Window, div, px,
 };
+use skytable_core::plot::{Diagram, Projection, diagram};
 use skytable_core::table::Table;
 
 use super::Workspace;
 use super::menu::{Entry, Field, Picker};
-use super::panel::{label, panel};
+use super::panel::{hint, label, panel};
 
 use crate::document::{BINS, Document, Pane, Which};
-use crate::widgets::{button, checkbox, icon_button};
+use crate::widgets::{button, checkbox, icon_button, radio};
 use crate::{plot, text, theme};
 
 pub fn render(
@@ -76,6 +77,45 @@ fn section(
             .child(invert)
     };
 
+    let projections = {
+        let columns = &data.table.columns();
+        let sky = diagram(&columns[axes.x.column], &columns[axes.y.column]) == Diagram::Sky;
+        let chosen = doc.read(cx).plots[plot].projection;
+
+        sky.then(|| {
+            let options = Projection::ALL.into_iter().map(|projection| {
+                let name = text::projection(projection);
+                let doc = doc.clone();
+
+                radio(
+                    (
+                        "projection",
+                        plot * Projection::ALL.len() + projection as usize,
+                    ),
+                    name,
+                    chosen == projection,
+                )
+                .debug_selector(move || format!("projection-{plot}-{name}"))
+                .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    doc.update(cx, |document, cx| {
+                        document.set_projection(plot, projection, cx)
+                    });
+                })
+            });
+
+            div()
+                .id(("projections", plot))
+                .role(Role::RadioGroup)
+                .aria_label(text::PROJECTION)
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(label(text::PROJECTION))
+                .child(hint(text::PROJECTION_HINT))
+                .child(div().flex().flex_wrap().gap(px(16.0)).children(options))
+        })
+    };
+
     let restore = {
         let doc = doc.clone();
 
@@ -97,6 +137,7 @@ fn section(
         ))
         .child(axis(Which::X))
         .child(axis(Which::Y))
+        .children(projections)
         .child(workspace.ranges.render(Pane::Plot(plot)))
         .child(
             div()

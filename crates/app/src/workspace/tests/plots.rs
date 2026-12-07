@@ -3,7 +3,7 @@ use gpui::{
     TestAppContext, point, px, size,
 };
 use skytable_core::figure::Figure;
-use skytable_core::plot::Scale;
+use skytable_core::plot::{Diagram, Projection, Scale, diagram};
 
 use super::archive::{press, replace};
 use super::{Opened, bounds, document, drag, open, settle};
@@ -395,4 +395,72 @@ fn the_histogram_normalises_and_fits_a_gaussian(cx: &mut TestAppContext) {
         view(&mut opened, Pane::Histogram, Of::Full),
         "a double click shows every row"
     );
+}
+
+#[gpui::test]
+fn the_sky_plot_is_drawn_in_a_projection_and_a_lasso_still_selects(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    tall(&mut opened);
+    press(&mut opened, "plot-settings");
+
+    let doc = document(&mut opened);
+    let sky = doc.read_with(&opened.cx, |document, _| {
+        document
+            .plots
+            .iter()
+            .position(|plot| {
+                let columns = document.data.table.columns();
+                diagram(&columns[plot.axes.x.column], &columns[plot.axes.y.column]) == Diagram::Sky
+            })
+            .expect("a sky plot")
+    });
+    let choose: &'static str = format!("projection-{sky}-Mollweide").leak();
+    let plane: &'static str = format!("projection-{sky}-Plana").leak();
+    let drawing: &'static str = format!("plot-{sky}").leak();
+    press(&mut opened, choose);
+
+    doc.read_with(&opened.cx, |document, _| {
+        let series = document.plots[sky].series.as_ref().expect("a series");
+
+        assert_eq!(series.projection, Projection::Mollweide);
+        assert!(
+            series.x.values.iter().all(|x| x.is_nan() || x.abs() <= 2.0),
+            "longitudes land inside the ellipse"
+        );
+        assert!(
+            series.y.values.iter().all(|y| y.is_nan() || y.abs() <= 1.0),
+            "latitudes land inside the ellipse"
+        );
+    });
+
+    let plot = bounds(&mut opened, drawing);
+    let at = |fx: f32, fy: f32| {
+        point(
+            plot.left() + plot.size.width * fx,
+            plot.top() + plot.size.height * fy,
+        )
+    };
+    let corners = [(0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75)];
+    let gesture = std::iter::once(super::down(at(0.25, 0.25)))
+        .chain(corners.map(|(fx, fy)| drag(at(fx, fy))))
+        .chain([super::up(at(0.25, 0.75))]);
+    opened.cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        for event in gesture {
+            window.dispatch_event(event, cx);
+        }
+    });
+    settle(&mut opened.cx);
+
+    assert!(
+        super::selection(&mut opened).count() > 0,
+        "a lasso on the projected sky selects rows"
+    );
+
+    press(&mut opened, plane);
+    doc.read_with(&opened.cx, |document, _| {
+        let series = document.plots[sky].series.as_ref().expect("a series");
+
+        assert_eq!(series.projection, Projection::Plane);
+    });
 }
