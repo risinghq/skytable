@@ -1,5 +1,5 @@
 mod backoff;
-mod http;
+pub(crate) mod http;
 
 use std::path::Path;
 
@@ -13,6 +13,7 @@ use crate::{Cancel, Error, Fetched, Job, Phase, Progress, Query, result, tap, uw
 
 pub const GAIA: &str = "https://gea.esac.esa.int/tap-server/tap";
 pub const GAIA_ROW_CAP: u64 = 3_000_000;
+pub const VIZIER: &str = "https://tapvizier.cds.unistra.fr/TAPVizieR/tap";
 
 #[derive(Clone, Debug)]
 pub struct Client {
@@ -36,6 +37,10 @@ impl Client {
 
     pub fn gaia() -> Client {
         Client::new(GAIA).expect("the Gaia archive URL parses")
+    }
+
+    pub fn vizier() -> Client {
+        Client::new(VIZIER).expect("the VizieR archive URL parses")
     }
 
     pub fn run(

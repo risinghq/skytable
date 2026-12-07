@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
+pub use archive::Services;
 use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, AppContext, Context, DragMoveEvent, EmptyView, Entity, FocusHandle, FontWeight,
@@ -26,7 +27,6 @@ use gpui::{
     anchored, deferred, div, point, px, size,
 };
 use rfd::AsyncFileDialog;
-use skytable_archive::Client;
 
 use crate::document::{self, Document, Pane, Retired};
 use crate::plot::{self, Pointer, Ranges};
@@ -126,7 +126,7 @@ pub struct Workspace {
 impl Workspace {
     pub fn new(
         paths: Vec<PathBuf>,
-        client: Client,
+        services: Services,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -136,7 +136,7 @@ impl Workspace {
         let name = cx.new(|cx| TextInput::new(text::SELECTION_NAME, cx));
         let submitted = cx.subscribe(&name, |this: &mut Self, _, _: &Submit, cx| this.save(cx));
         let (expressions, mut subscriptions) = expressions::Expressions::new(window, cx);
-        let (archive, queried) = archive::Archive::new(client, window, cx);
+        let (archive, queried) = archive::Archive::new(services, window, cx);
         subscriptions.extend(queried);
         let (crossmatch, crossmatched) = crossmatch::Crossmatch::new(window, cx);
         subscriptions.extend(crossmatched);

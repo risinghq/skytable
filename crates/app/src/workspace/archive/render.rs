@@ -5,8 +5,8 @@ use gpui::{
 
 use super::cone::{CLUSTERS, Cluster};
 use super::query::Step;
-use super::{Archive, Outcome};
-use crate::widgets::{TextInput, button, icon_button, primary_button};
+use super::{Archive, Outcome, Service};
+use crate::widgets::{TextInput, button, icon_button, primary_button, radio};
 use crate::workspace::panel::{error, field, hint, label, panel, section_heading};
 use crate::workspace::{Side, Workspace};
 use crate::{text, theme};
@@ -52,16 +52,55 @@ fn cone_section(archive: &Archive, cx: &Context<Workspace>) -> AnyElement {
         .on_click(cx.listener(|this, _, window, cx| this.write_cone(window, cx)));
     let errors = (!cone.errors.is_empty()).then(|| cone.errors.join(" "));
 
+    let option = |id: &'static str, label: &'static str, service: Service| {
+        radio(id, label, archive.service == service)
+            .debug_selector(move || id.into())
+            .on_click(cx.listener(move |this, _, _, cx| this.set_service(service, cx)))
+    };
+    let services = div()
+        .id("archive-service")
+        .role(Role::RadioGroup)
+        .aria_label(text::SERVICE)
+        .flex()
+        .items_center()
+        .gap(px(16.0))
+        .child(label(text::SERVICE))
+        .child(option("service-gaia", text::SERVICE_GAIA, Service::Gaia))
+        .child(option(
+            "service-vizier",
+            text::SERVICE_VIZIER,
+            Service::Vizier,
+        ));
+
+    let table = (archive.service == Service::Vizier).then(|| {
+        field()
+            .child(label(text::VIZIER_TABLE))
+            .child(hint(text::VIZIER_HINT))
+            .child(
+                div()
+                    .debug_selector(|| "vizier-table".into())
+                    .child(archive.table.clone()),
+            )
+    });
+    let looking_up = archive.looking_up.is_some().then(|| {
+        div()
+            .debug_selector(|| "looking-up".into())
+            .child(hint(text::LOOKING_UP))
+    });
+
     div()
         .flex()
         .flex_col()
         .gap(px(12.0))
         .child(section_heading("archive-cone", text::CONE))
+        .child(services)
         .child(hint(text::CONE_HINT))
+        .children(table)
         .child(
             field()
                 .child(label(text::CLUSTER))
                 .child(hint(text::cluster_hint(&names)))
+                .children(looking_up)
                 .child(
                     div()
                         .flex()

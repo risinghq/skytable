@@ -4,7 +4,7 @@ use std::thread;
 
 use mockito::{Matcher, Mock, Server, ServerGuard};
 
-use crate::{Client, USER_AGENT};
+use crate::{Client, Resolver, USER_AGENT};
 
 pub const JOB_ID: &str = "21c2b8ff-f0f1-11f1-8bc2-bc97e148b76b-O";
 
@@ -16,6 +16,9 @@ pub const JOB_ERROR: &str = include_str!("fixtures/job-error.xml");
 pub const ERROR: &str = include_str!("fixtures/error.xml");
 pub const REJECTED: &str = include_str!("fixtures/rejected.xml");
 pub const OVERLOADED: &str = include_str!("fixtures/overloaded.html");
+
+pub const SESAME_FOUND: &str = include_str!("fixtures/sesame.txt");
+pub const SESAME_UNKNOWN: &str = include_str!("fixtures/sesame-unknown.txt");
 
 pub struct Archive {
     pub server: ServerGuard,
@@ -30,6 +33,19 @@ impl Archive {
 
     pub fn client(&self) -> Client {
         Client::new(&format!("{}/tap", self.server.url())).expect("a valid fake URL")
+    }
+
+    pub fn resolver(&self) -> Resolver {
+        Resolver::new(&format!("{}/sesame", self.server.url())).expect("a valid fake URL")
+    }
+
+    /// Answers a name lookup. `escaped` is the query string the resolver must send.
+    pub fn knows(&mut self, escaped: &str, body: &str) {
+        self.server
+            .mock("GET", "/sesame")
+            .match_query(Matcher::Exact(escaped.into()))
+            .with_body(body)
+            .create();
     }
 
     pub fn job_url(&self) -> String {

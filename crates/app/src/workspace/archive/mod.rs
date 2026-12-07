@@ -8,7 +8,7 @@ pub use render::render;
 use std::time::{Duration, Instant};
 
 use gpui::{AppContext, Context, Entity, Focusable, Subscription, Window};
-use skytable_archive::{Cancel, Client, GAIA_ROW_CAP, Progress, Query};
+use skytable_archive::{Cancel, Client, Error, GAIA_ROW_CAP, Position, Progress, Query, Resolver};
 
 use super::Workspace;
 use crate::document::Document;
@@ -20,8 +20,48 @@ use query::{Failure, Fetched, Request, Step};
 const ADQL_ROWS: usize = 8;
 const TICK: Duration = Duration::from_secs(1);
 
+/// The VizieR table a fresh archive panel searches: the 2MASS point source catalogue.
+const DEFAULT_TABLE: &str = "II/246/out";
+
+/// The network services the archive panel talks to.
+#[derive(Clone)]
+pub struct Services {
+    pub gaia: Client,
+    pub vizier: Client,
+    pub names: Resolver,
+}
+
+impl Services {
+    pub fn live() -> Services {
+        Services {
+            gaia: Client::gaia(),
+            vizier: Client::vizier(),
+            names: Resolver::cds(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Service {
+    Gaia,
+    Vizier,
+}
+
+impl Service {
+    fn file(self) -> &'static str {
+        match self {
+            Service::Gaia => "gaia",
+            Service::Vizier => "vizier",
+        }
+    }
+}
+
 pub struct Archive {
-    client: Client,
+    services: Services,
+    pub(super) service: Service,
+    pub(super) table: Entity<TextInput>,
+    pub(super) looking_up: Option<u64>,
+    lookups: u64,
     pub(super) cone: ConeForm,
     pub(super) adql: Entity<TextInput>,
     pub(super) limit: Entity<TextInput>,
@@ -64,11 +104,16 @@ pub(super) enum Outcome {
 
 impl Archive {
     pub fn new(
-        client: Client,
+        services: Services,
         window: &Window,
         cx: &mut Context<Workspace>,
     ) -> (Self, Vec<Subscription>) {
         let cone = ConeForm::new(cx);
+        let table = cx.new(|cx| {
+            let mut input = TextInput::new(text::VIZIER_TABLE, cx).labelled();
+            input.set_text(DEFAULT_TABLE, cx);
+            input
+        });
         let adql = cx.new(|cx| {
             TextInput::new(text::ADQL, cx)
                 .labelled()
@@ -99,7 +144,7 @@ impl Archive {
                 this.find_cluster(window, cx);
             },
         ));
-        subscriptions.extend(cone.coordinates().map(|input| {
+        subscriptions.extend(cone.coordinates().into_iter().chain([&table]).map(|input| {
             cx.subscribe_in(
                 input,
                 window,
@@ -110,7 +155,11 @@ impl Archive {
         }));
 
         let archive = Self {
-            client,
+            services,
+            service: Service::Gaia,
+            table,
+            looking_up: None,
+            lookups: 0,
             cone,
             adql,
             limit,
@@ -151,13 +200,81 @@ impl Workspace {
         focus.focus(window, cx);
     }
 
+    pub(super) fn set_service(&mut self, service: Service, cx: &mut Context<Self>) {
+        self.archive.service = service;
+        cx.notify();
+    }
+
+    /// A cluster the table knows fills the form at once. Any other name goes to the Sesame
+    /// resolver in the background.
     fn find_cluster(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.archive.cone.resolve(cx).is_none() {
+        let typed = self.archive.cone.typed_name(cx);
+
+        if let Some(cluster) = cone::resolve(&typed) {
+            self.archive.cone.fill_cluster(cluster, cx);
+            self.write_cone(window, cx);
+            return;
+        }
+
+        if typed.is_empty() {
+            self.archive.cone.fail(text::NO_CLUSTER.to_string(), cx);
             cx.notify();
             return;
         }
 
-        self.write_cone(window, cx);
+        self.look_up(typed, window, cx);
+    }
+
+    fn look_up(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let archive = &mut self.archive;
+        archive.lookups += 1;
+        let id = archive.lookups;
+        archive.looking_up = Some(id);
+        cx.notify();
+
+        let resolver = archive.services.names.clone();
+        let asked = name.clone();
+
+        cx.spawn_in(window, async move |this, cx| {
+            let found = cx
+                .background_spawn(async move { resolver.resolve(&asked) })
+                .await;
+
+            this.update_in(cx, |this, window, cx| {
+                this.finish_look_up(id, &name, found, window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn finish_look_up(
+        &mut self,
+        id: u64,
+        name: &str,
+        found: Result<Option<Position>, Error>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.archive.looking_up != Some(id) {
+            return;
+        }
+        self.archive.looking_up = None;
+
+        match found {
+            Ok(Some(Position { ra, dec })) => {
+                self.archive.cone.fill_object(ra, dec, cx);
+                self.write_cone(window, cx);
+            }
+            Ok(None) => {
+                self.archive.cone.fail(text::unknown_cluster(name), cx);
+                cx.notify();
+            }
+            Err(error) => {
+                self.archive.cone.fail(text::resolver_error(&error), cx);
+                cx.notify();
+            }
+        }
     }
 
     fn write_cone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -167,9 +284,29 @@ impl Workspace {
             return;
         };
 
+        let adql = match self.archive.service {
+            Service::Gaia => cone.adql(),
+            Service::Vizier => {
+                let table = self.archive.table.read(cx).text().trim().to_string();
+
+                if table.is_empty() {
+                    self.archive
+                        .cone
+                        .errors
+                        .push(text::NO_VIZIER_TABLE.to_string());
+                    return;
+                }
+                if self.archive.cone.refuse_cuts(&cone, cx) {
+                    return;
+                }
+
+                cone.adql_vizier(&table)
+            }
+        };
+
         self.archive
             .adql
-            .update(cx, |input, cx| input.set_text(&cone.adql(), cx));
+            .update(cx, |input, cx| input.set_text(&adql, cx));
         self.focus_query(window, cx);
     }
 
@@ -198,11 +335,16 @@ impl Workspace {
             cancel: cancel.clone(),
         });
 
+        let client = match archive.service {
+            Service::Gaia => archive.services.gaia.clone(),
+            Service::Vizier => archive.services.vizier.clone(),
+        };
+
         let request = Request {
             id,
-            client: archive.client.clone(),
+            client,
             query,
-            name: format!("gaia-{id}.fits"),
+            name: format!("{}-{id}.fits", archive.service.file()),
             cancel,
             progress,
         };

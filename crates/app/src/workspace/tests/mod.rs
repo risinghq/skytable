@@ -12,12 +12,12 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px,
 };
-use skytable_archive::Client;
+use skytable_archive::{Client, Resolver};
 use skytable_core::select::{Interval, Selection};
 use skytable_core::table::Direction;
 use skytable_core::{fits, sample};
 
-use super::Workspace;
+use super::{Services, Workspace};
 use crate::document::{Calculated, Document, Format, Outcome, Pane, Subset, Which};
 use crate::{plot, text};
 
@@ -45,16 +45,36 @@ fn open_files(cx: &mut TestAppContext, files: Vec<(tempfile::TempDir, PathBuf)>)
     launch(cx, files, Client::gaia())
 }
 
+/// Services that only the given Gaia client can reach. The others point at a closed port, so a
+/// test never touches the network by accident.
+fn offline(gaia: Client) -> Services {
+    const CLOSED: &str = "http://127.0.0.1:9";
+
+    Services {
+        gaia,
+        vizier: Client::new(&format!("{CLOSED}/tap")).expect("a valid URL"),
+        names: Resolver::new(&format!("{CLOSED}/sesame")).expect("a valid URL"),
+    }
+}
+
 fn launch(
     cx: &mut TestAppContext,
     files: Vec<(tempfile::TempDir, PathBuf)>,
     client: Client,
 ) -> Opened {
+    launch_with(cx, files, offline(client))
+}
+
+fn launch_with(
+    cx: &mut TestAppContext,
+    files: Vec<(tempfile::TempDir, PathBuf)>,
+    services: Services,
+) -> Opened {
     let (folders, paths): (Vec<_>, Vec<_>) = files.into_iter().unzip();
 
     cx.update(crate::bind_keys);
     let (workspace, cx) =
-        cx.add_window_view(|window, cx| Workspace::new(paths, client, window, cx));
+        cx.add_window_view(|window, cx| Workspace::new(paths, services, window, cx));
     let mut cx = cx.clone();
     settle(&mut cx);
 

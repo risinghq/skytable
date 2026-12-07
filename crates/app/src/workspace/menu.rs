@@ -2,9 +2,9 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    Context, Div, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyBinding, KeyDownEvent,
-    ParentElement, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window,
-    actions, anchored, deferred, div, point, px,
+    Context, Div, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyBinding,
+    KeyDownEvent, ParentElement, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
+    Styled, Window, actions, anchored, deferred, div, point, px,
 };
 use skytable_core::table::Table;
 
@@ -91,8 +91,16 @@ fn type_ahead(names: &[SharedString], typed: &str, from: usize) -> Option<usize>
     let typed = typed.to_lowercase();
     let starts = |name: &SharedString| name.to_lowercase().starts_with(&typed);
 
-    let after = names.iter().enumerate().skip(from).find(|(_, name)| starts(name));
-    let before = names.iter().enumerate().take(from).find(|(_, name)| starts(name));
+    let after = names
+        .iter()
+        .enumerate()
+        .skip(from)
+        .find(|(_, name)| starts(name));
+    let before = names
+        .iter()
+        .enumerate()
+        .take(from)
+        .find(|(_, name)| starts(name));
 
     after.or(before).map(|(index, _)| index)
 }
