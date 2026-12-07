@@ -9,14 +9,46 @@ const LOG_STEPS: [f64; 3] = [1.0, 2.0, 5.0];
 pub struct Counts {
     log: bool,
     top: f64,
+    unit: f64,
+    whole: bool,
 }
 
 impl Counts {
     pub fn new(tallest: u32, log: bool) -> Self {
-        let tallest = f64::from(tallest.max(1));
+        Self::scaled(f64::from(tallest.max(1)), 1.0, log, true)
+    }
+
+    pub fn normalised(smallest: f64, log: bool) -> Self {
+        let unit = if smallest > 0.0 && smallest < 1.0 {
+            smallest
+        } else {
+            1.0
+        };
+
+        Self::scaled(1.0, unit, log, false)
+    }
+
+    fn scaled(tallest: f64, unit: f64, log: bool, whole: bool) -> Self {
         let top = tallest * if log { LOG_HEADROOM } else { HEADROOM };
 
-        Self { log, top }
+        Self {
+            log,
+            top,
+            unit,
+            whole,
+        }
+    }
+
+    pub fn with_room(self, room: f64) -> Self {
+        let kept = 1.0 - room.clamp(0.0, 0.9);
+        let top = if self.log {
+            let floor = self.unit * LOG_FLOOR;
+            floor * ((self.top / floor).ln() / kept).exp()
+        } else {
+            self.top / kept
+        };
+
+        Self { top, ..self }
     }
 
     pub fn height(self, count: f64) -> f64 {
@@ -24,18 +56,23 @@ impl Counts {
             return count / self.top;
         }
 
-        if count < 1.0 {
+        if count < self.unit {
             return 0.0;
         }
 
-        (count / LOG_FLOOR).ln() / (self.top / LOG_FLOOR).ln()
+        let floor = self.unit * LOG_FLOOR;
+        (count / floor).ln() / (self.top / floor).ln()
     }
 
     pub fn ticks(self, target: usize) -> Vec<f64> {
         if !self.log {
-            return ticks(0.0, self.top, target)
-                .values
-                .into_iter()
+            let values = ticks(0.0, self.top, target).values.into_iter();
+
+            if !self.whole {
+                return values.collect();
+            }
+
+            return values
                 .filter(|value| (value - value.round()).abs() < 1e-9)
                 .map(f64::round)
                 .collect();
@@ -51,16 +88,24 @@ impl Counts {
 
     fn powers(self, steps: &[f64]) -> Vec<f64> {
         let mut values = Vec::new();
-        let mut decade = 1.0;
+        let first = self.unit.log10().floor() as i32;
 
-        while decade <= self.top {
+        for power in first.. {
+            let decade = if power < 0 {
+                1.0 / 10f64.powi(-power)
+            } else {
+                10f64.powi(power)
+            };
+            if decade > self.top {
+                break;
+            }
+
             values.extend(
                 steps
                     .iter()
                     .map(|step| step * decade)
-                    .filter(|&value| value <= self.top),
+                    .filter(|&value| value >= self.unit * (1.0 - 1e-9) && value <= self.top),
             );
-            decade *= 10.0;
         }
 
         values

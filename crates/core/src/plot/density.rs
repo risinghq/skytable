@@ -11,6 +11,7 @@ pub struct Density {
     pub height: usize,
     cells: Vec<u32>,
     all: Vec<u32>,
+    source: Option<Vec<u32>>,
 }
 
 impl Density {
@@ -46,7 +47,19 @@ impl Density {
             height,
             cells,
             all,
+            source: None,
         }
+    }
+
+    pub fn with_dots(mut self, radius: usize) -> Self {
+        if radius == 0 {
+            return self;
+        }
+
+        let source = spread(&self.all, self.width, self.height, radius);
+        self.all = pick(&source, &self.all);
+        self.source = Some(source);
+        self
     }
 
     pub fn all(&self) -> &[u32] {
@@ -62,8 +75,64 @@ impl Density {
             }
         }
 
-        selected
+        match &self.source {
+            Some(source) => pick(source, &selected),
+            None => selected,
+        }
     }
+}
+
+fn pick(source: &[u32], counts: &[u32]) -> Vec<u32> {
+    source
+        .par_iter()
+        .map(|&cell| match cell {
+            OUTSIDE => 0,
+            cell => counts[cell as usize],
+        })
+        .collect()
+}
+
+fn spread(counts: &[u32], width: usize, height: usize, radius: usize) -> Vec<u32> {
+    let denser = |a: u32, b: u32| match (a, b) {
+        (OUTSIDE, b) => b,
+        (a, OUTSIDE) => a,
+        (a, b) if counts[b as usize] > counts[a as usize] => b,
+        (a, _) => a,
+    };
+    let window = |at: usize, limit: usize| at.saturating_sub(radius)..(at + radius + 1).min(limit);
+
+    let mut across = vec![OUTSIDE; counts.len()];
+    across
+        .par_chunks_mut(width.max(1))
+        .enumerate()
+        .for_each(|(y, row)| {
+            for (x, out) in row.iter_mut().enumerate() {
+                *out = window(x, width)
+                    .map(|near| y * width + near)
+                    .filter(|&cell| counts[cell] > 0)
+                    .fold(OUTSIDE, |best, cell| denser(best, cell as u32));
+            }
+        });
+
+    let mut source = vec![OUTSIDE; counts.len()];
+    source
+        .par_chunks_mut(width.max(1))
+        .enumerate()
+        .for_each(|(y, row)| {
+            for (x, out) in row.iter_mut().enumerate() {
+                let cell = y * width + x;
+
+                *out = if counts[cell] > 0 {
+                    cell as u32
+                } else {
+                    window(y, height)
+                        .map(|near| across[near * width + x])
+                        .fold(OUTSIDE, denser)
+                };
+            }
+        });
+
+    source
 }
 
 #[cfg(test)]
@@ -110,5 +179,48 @@ mod tests {
                 "{name}: no selection"
             );
         }
+    }
+
+    #[test]
+    fn widens_points_into_dots() {
+        let mut x = vec![0.5];
+        let mut y = vec![0.5];
+        x.extend([2.5; 1000]);
+        y.extend([2.5; 1000]);
+        let selection = Selection::from_rows(x.len(), [0]);
+        let view = View {
+            x: Scale::new(0.0, 5.0),
+            y: Scale::new(0.0, 5.0),
+        };
+
+        let density = Density::new(&x, &y, view, 5, 5).with_dots(1);
+
+        #[rustfmt::skip]
+        let all = [
+            1, 1, 0, 0, 0,
+            1, 1000, 1000, 1000, 0,
+            0, 1000, 1000, 1000, 0,
+            0, 1000, 1000, 1000, 0,
+            0, 0, 0, 0, 0,
+        ];
+        #[rustfmt::skip]
+        let selected = [
+            1, 1, 0, 0, 0,
+            1, 0, 0, 0, 0,
+            0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0,
+        ];
+
+        assert_eq!(
+            density.all(),
+            all,
+            "each point fills its neighbours, the denser one wins"
+        );
+        assert_eq!(
+            density.selected(&selection),
+            selected,
+            "a widened cell keeps the selection of its source"
+        );
     }
 }

@@ -1,6 +1,6 @@
 use rayon::prelude::*;
 
-use super::Scale;
+use super::{Gaussian, Scale};
 use crate::select::Selection;
 
 const CHUNK: usize = 1 << 15;
@@ -119,5 +119,16 @@ impl Histogram {
 
     pub fn tallest(&self) -> u32 {
         self.all.iter().copied().max().unwrap_or(0)
+    }
+
+    pub fn centre(&self, index: usize) -> f64 {
+        Scale::new(self.low, self.high).value((index as f64 + 0.5) / self.bins() as f64)
+    }
+
+    pub fn gaussian(&self, counts: &[u32]) -> Option<Gaussian> {
+        let centres: Vec<f64> = (0..self.bins()).map(|bin| self.centre(bin)).collect();
+        let counts: Vec<f64> = counts.iter().copied().map(f64::from).collect();
+
+        Gaussian::fit(&centres, &counts)
     }
 }

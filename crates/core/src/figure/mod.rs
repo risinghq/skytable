@@ -35,6 +35,7 @@ const SWATCH_GAP: f32 = 4.0;
 const LEGEND_GAP: f32 = 12.0;
 const BAR_GAP_FROM: f32 = 4.0;
 const Y_LABEL_RISE: f32 = 0.65;
+const NOTE_INSET: f32 = 6.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {
@@ -125,6 +126,17 @@ pub enum Body {
     Bars(Vec<Bar>),
 }
 
+pub struct Line {
+    pub points: Vec<(f64, f64)>,
+    pub width: f32,
+    pub colour: Colour,
+}
+
+pub struct Note {
+    pub text: String,
+    pub colour: Colour,
+}
+
 pub struct Swatch {
     pub colour: Colour,
     pub label: String,
@@ -136,6 +148,8 @@ pub struct Figure {
     pub x: Axis,
     pub y: Axis,
     pub body: Body,
+    pub lines: Vec<Line>,
+    pub note: Option<Note>,
     pub legend: Vec<Swatch>,
     pub caption: Vec<String>,
     pub style: Style,
@@ -175,6 +189,8 @@ pub fn write_png(figure: &Figure, out: &mut impl Write) -> io::Result<()> {
 
     header(&mut canvas, figure, &pens);
     body(&mut canvas, figure, area);
+    lines(&mut canvas, figure, area);
+    note(&mut canvas, figure, area, &pens);
     axes(&mut canvas, figure, area, &pens);
     captions(&mut canvas, figure, area, &pens);
 
@@ -221,6 +237,38 @@ fn body(canvas: &mut Canvas, figure: &Figure, area: Rect) {
             }
         }
     }
+}
+
+fn lines(canvas: &mut Canvas, figure: &Figure, area: Rect) {
+    let at = |(x, height): (f64, f64)| {
+        (
+            area.left + area.width * x.clamp(0.0, 1.0) as f32,
+            area.bottom() - area.height * height.clamp(0.0, 1.0) as f32,
+        )
+    };
+
+    for line in &figure.lines {
+        for pair in line.points.windows(2) {
+            canvas.stroke(at(pair[0]), at(pair[1]), line.width, line.colour);
+        }
+    }
+}
+
+fn note(canvas: &mut Canvas, figure: &Figure, area: Rect, pens: &Pens) {
+    let Some(note) = &figure.note else {
+        return;
+    };
+    let pen = Pen {
+        colour: note.colour,
+        ..pens.label
+    };
+
+    pen.draw(
+        canvas,
+        &note.text,
+        (area.right() - NOTE_INSET, area.top + NOTE_INSET),
+        Anchor::End,
+    );
 }
 
 fn axes(canvas: &mut Canvas, figure: &Figure, area: Rect, pens: &Pens) {

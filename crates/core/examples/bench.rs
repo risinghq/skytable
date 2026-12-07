@@ -192,6 +192,8 @@ fn export_row(
                 ticks: Vec::new(),
             },
             body: Body::Density(pixels),
+            lines: Vec::new(),
+            note: None,
             legend: Vec::new(),
             caption: Vec::new(),
             style: Style {

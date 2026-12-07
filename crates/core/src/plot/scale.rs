@@ -1,6 +1,7 @@
 use rayon::prelude::*;
 
 const PADDING: f64 = 0.03;
+const TAIL: f64 = 0.001;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Scale {
@@ -14,10 +15,32 @@ impl Scale {
     }
 
     pub fn fit(values: &[f64]) -> Self {
-        let Some((low, high)) = range(values) else {
-            return Self::new(0.0, 1.0);
-        };
+        match range(values) {
+            Some((low, high)) => Self::padded(low, high),
+            None => Self::new(0.0, 1.0),
+        }
+    }
 
+    pub fn fit_central(values: &[f64]) -> Self {
+        match central(values) {
+            Some((low, high)) => Self::padded(low, high),
+            None => Self::new(0.0, 1.0),
+        }
+    }
+
+    pub fn bounded_by(self, low: f64, high: f64) -> Self {
+        if self.start <= self.end {
+            Self::new(low, high)
+        } else {
+            Self::new(high, low)
+        }
+    }
+
+    pub fn between(self, from: f64, to: f64) -> Self {
+        Self::new(self.value(from.min(to)), self.value(from.max(to)))
+    }
+
+    fn padded(low: f64, high: f64) -> Self {
         if low == high {
             return Self::new(low - 0.5, high + 0.5);
         }
@@ -128,6 +151,29 @@ pub(crate) fn range(values: &[f64]) -> Option<(f64, f64)> {
         );
 
     (low <= high).then_some((low, high))
+}
+
+fn central(values: &[f64]) -> Option<(f64, f64)> {
+    let mut finite: Vec<f64> = values
+        .par_iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .collect();
+    let last = finite.len().checked_sub(1)?;
+
+    let low_rank = (TAIL * last as f64).floor() as usize;
+    let high_rank = ((1.0 - TAIL) * last as f64).ceil() as usize;
+
+    let (_, &mut low, above) = finite.select_nth_unstable_by(low_rank, f64::total_cmp);
+    let high = if high_rank == low_rank {
+        low
+    } else {
+        *above
+            .select_nth_unstable_by(high_rank - low_rank - 1, f64::total_cmp)
+            .1
+    };
+
+    Some((low, high))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

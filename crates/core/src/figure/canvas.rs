@@ -42,6 +42,20 @@ impl Canvas {
         }
     }
 
+    pub fn stroke(&mut self, from: (f32, f32), to: (f32, f32), width: f32, colour: Colour) {
+        let length = (to.0 - from.0).hypot(to.1 - from.1);
+        let steps = (length * self.scale * 2.0).ceil().max(1.0) as usize;
+        let half = width / 2.0;
+
+        for step in 0..=steps {
+            let t = step as f32 / steps as f32;
+            let x = from.0 + (to.0 - from.0) * t;
+            let y = from.1 + (to.1 - from.1) * t;
+
+            self.fill(x - half, y - half, width, width, colour);
+        }
+    }
+
     pub fn outline(&mut self, left: f32, top: f32, width: f32, height: f32, colour: Colour) {
         self.fill(left, top, width, 1.0, colour);
         self.fill(left, top + height - 1.0, width, 1.0, colour);
