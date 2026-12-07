@@ -12,6 +12,17 @@ pub fn panel(
     close: impl IntoElement,
     sections: Vec<AnyElement>,
 ) -> Stateful<Div> {
+    panel_with_footer(id, title, close, sections, None)
+}
+
+/// The footer stays below the scrolling sections, so its action is always in view.
+pub fn panel_with_footer(
+    id: &'static str,
+    title: &'static str,
+    close: impl IntoElement,
+    sections: Vec<AnyElement>,
+    footer: Option<AnyElement>,
+) -> Stateful<Div> {
     div()
         .id(id)
         .debug_selector(move || format!("{id}-panel"))
@@ -58,6 +69,17 @@ pub fn panel(
                 .overflow_y_scroll()
                 .children(sections),
         )
+        .children(footer.map(|footer| {
+            div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .gap(px(8.0))
+                .p(px(16.0))
+                .border_t_1()
+                .border_color(theme::neutral(4))
+                .child(footer)
+        }))
 }
 
 pub fn section_heading(id: &'static str, title: &'static str) -> impl IntoElement {

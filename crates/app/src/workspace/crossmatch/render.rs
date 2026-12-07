@@ -7,7 +7,7 @@ use skytable_xmatch::Mode;
 use super::{Chosen, Coordinate, Crossmatch, Operand, Outcome, Pick};
 use crate::widgets::{button, checkbox, disabled, icon_button, primary_button, radio};
 use crate::workspace::menu::{Entry, Field, Picker};
-use crate::workspace::panel::{error, field, hint, label, panel, section_heading};
+use crate::workspace::panel::{error, field, hint, label, panel_with_footer, section_heading};
 use crate::workspace::{Side, Workspace};
 use crate::{text, theme};
 
@@ -22,18 +22,26 @@ pub fn render(workspace: &Workspace, cx: &Context<Workspace>) -> impl IntoElemen
         },
     ));
 
-    let sections = match workspace.operands(cx) {
-        Some([a, b]) => vec![
-            operand_section(workspace, Operand::A, a.as_ref(), cx),
-            operand_section(workspace, Operand::B, b.as_ref(), cx),
-            criterion_section(crossmatch, cx),
-            result_section(crossmatch, cx),
-            run_section(crossmatch, cx),
-        ],
-        None => vec![unavailable(workspace, cx)],
+    let (sections, footer) = match workspace.operands(cx) {
+        Some([a, b]) => (
+            vec![
+                operand_section(workspace, Operand::A, a.as_ref(), cx),
+                operand_section(workspace, Operand::B, b.as_ref(), cx),
+                criterion_section(crossmatch, cx),
+                result_section(crossmatch, cx),
+            ],
+            Some(run_section(crossmatch, cx)),
+        ),
+        None => (vec![unavailable(workspace, cx)], None),
     };
 
-    panel("crossmatch", text::CROSSMATCH_TITLE, close, sections)
+    panel_with_footer(
+        "crossmatch",
+        text::CROSSMATCH_TITLE,
+        close,
+        sections,
+        footer,
+    )
 }
 
 fn unavailable(workspace: &Workspace, cx: &Context<Workspace>) -> AnyElement {

@@ -551,6 +551,48 @@ fn a_chosen_column_sets_the_direction_of_its_axis(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn typing_in_the_column_list_jumps_to_the_matching_column(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let doc = document(&mut opened);
+    let names: Vec<String> = doc.read_with(&opened.cx, |document, _| {
+        document
+            .data
+            .table
+            .columns()
+            .iter()
+            .map(|column| column.name.clone())
+            .collect()
+    });
+    let want = names
+        .iter()
+        .position(|name| name.starts_with("parallax_"))
+        .expect("the sample has a parallax_ column");
+    let column = |opened: &mut Opened| {
+        doc.read_with(&opened.cx, |document, _| document.plots[0].axes.x.column)
+    };
+
+    let workspace = opened.workspace.clone();
+    opened.cx.update(|window, cx| {
+        workspace.update(cx, |workspace, cx| {
+            workspace.side = Some(super::Side::Settings);
+            workspace.fields[0].focus(window, cx);
+            cx.notify();
+        })
+    });
+    settle(&mut opened.cx);
+
+    press(&mut opened, "enter");
+    opened.cx.simulate_input("parallax_");
+    press(&mut opened, "enter");
+
+    assert_eq!(
+        column(&mut opened),
+        want,
+        "the typed letters move to the first column that starts with them"
+    );
+}
+
+#[gpui::test]
 fn the_keyboard_chooses_an_axis_column(cx: &mut TestAppContext) {
     let mut opened = open(cx);
     let doc = document(&mut opened);
