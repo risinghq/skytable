@@ -73,6 +73,32 @@ impl Data {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    pub fn take(&self, rows: &[u32]) -> Data {
+        match self {
+            Data::Real { values, precision } => Data::Real {
+                values: pick(values, rows),
+                precision: *precision,
+            },
+            Data::Integer {
+                values,
+                null,
+                width,
+            } => Data::Integer {
+                values: pick(values, rows),
+                null: *null,
+                width: *width,
+            },
+            Data::Unsigned { values, null } => Data::Unsigned {
+                values: pick(values, rows),
+                null: *null,
+            },
+        }
+    }
+}
+
+fn pick<T: Copy + Send + Sync>(values: &[T], rows: &[u32]) -> Vec<T> {
+    rows.par_iter().map(|&row| values[row as usize]).collect()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -216,6 +242,25 @@ impl Table {
 
         self.columns.push(Arc::new(column));
         Ok(())
+    }
+
+    pub fn take(&self, rows: &[u32]) -> Table {
+        let columns = self
+            .columns
+            .par_iter()
+            .map(|column| {
+                Arc::new(Column {
+                    name: column.name.clone(),
+                    unit: column.unit.clone(),
+                    data: column.data.take(rows),
+                })
+            })
+            .collect();
+
+        Table {
+            rows: rows.len(),
+            columns,
+        }
     }
 
     pub fn truncate(&mut self, columns: usize) {

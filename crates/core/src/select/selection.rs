@@ -67,4 +67,60 @@ impl Selection {
 
         Self::from_mask(mask)
     }
+
+    pub fn union(&self, other: &Selection) -> Self {
+        let len = self.mask.len().max(other.mask.len());
+        let mask = (0..len)
+            .map(|row| self.contains(row) || other.contains(row))
+            .collect();
+
+        Self::from_mask(mask)
+    }
+
+    pub fn difference(&self, other: &Selection) -> Self {
+        let mask = self
+            .mask
+            .iter()
+            .enumerate()
+            .map(|(row, &mine)| mine && !other.contains(row))
+            .collect();
+
+        Self::from_mask(mask)
+    }
+
+    pub fn complement(&self, len: usize) -> Self {
+        let mask = (0..len).map(|row| !self.contains(row)).collect();
+
+        Self::from_mask(mask)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Selection;
+
+    #[test]
+    fn combines_selections_as_sets() {
+        let a = Selection::from_rows(6, [0, 1, 2]);
+        let b = Selection::from_rows(6, [2, 3]);
+        let short = Selection::from_rows(3, [1]);
+        let none = Selection::default();
+
+        let cases = [
+            ("union", a.union(&b), vec![0, 1, 2, 3]),
+            ("intersection", a.intersection(&b), vec![2]),
+            ("difference", a.difference(&b), vec![0, 1]),
+            ("difference the other way", b.difference(&a), vec![3]),
+            ("complement", a.complement(6), vec![3, 4, 5]),
+            ("complement of nothing", none.complement(3), vec![0, 1, 2]),
+            ("union with a shorter mask", short.union(&b), vec![1, 2, 3]),
+            ("union with nothing", none.union(&b), vec![2, 3]),
+            ("difference from nothing", none.difference(&a), vec![]),
+        ];
+
+        for (name, selection, rows) in cases {
+            assert_eq!(selection.rows().collect::<Vec<_>>(), rows, "{name}");
+            assert_eq!(selection.count(), rows.len(), "{name}: count");
+        }
+    }
 }
