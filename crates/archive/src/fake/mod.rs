@@ -8,6 +8,8 @@ pub const JOB_ID: &str = "21c2b8ff-f0f1-11f1-8bc2-bc97e148b76b-O";
 
 pub const RESULT: &[u8] = include_bytes!("fixtures/result.fits");
 pub const RESULT_ROWS: u64 = 5;
+pub const RESULT_DATA: usize = 8640;
+pub const RESULT_ROW_BYTES: usize = 40;
 pub const JOB_ERROR: &str = include_str!("fixtures/job-error.xml");
 pub const ERROR: &str = include_str!("fixtures/error.xml");
 pub const REJECTED: &str = include_str!("fixtures/rejected.xml");

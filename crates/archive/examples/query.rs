@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use skytable_archive::{Cancel, Client, Query};
+use skytable_archive::{Cancel, Client, Progress, Query};
 use skytable_core::fits;
 
 const USAGE: &str = "usage: query <ADQL> <output.fits> [row limit]";
@@ -12,13 +12,18 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     };
-    let Ok(limit) = args.next().map_or(Ok(2000), |limit| limit.parse()) else {
+    let Ok(limit) = args
+        .next()
+        .map_or(Ok(Query::DEFAULT_LIMIT), |limit| limit.parse())
+    else {
         eprintln!("{USAGE}");
         return ExitCode::FAILURE;
     };
 
     let path = PathBuf::from(path);
-    let fetched = match Client::gaia().run(&Query::new(adql, limit), &path, &Cancel::new()) {
+    let query = Query::new(adql, limit);
+    let progress = Progress::new();
+    let fetched = match Client::gaia().run(&query, &path, &Cancel::new(), &progress) {
         Ok(fetched) => fetched,
         Err(error) => {
             eprintln!("error: {error}");

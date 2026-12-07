@@ -5,6 +5,8 @@ pub struct Query {
 }
 
 impl Query {
+    pub const DEFAULT_LIMIT: u64 = 100_000;
+
     pub fn new(adql: impl Into<String>, limit: u64) -> Query {
         Query {
             adql: adql.into(),

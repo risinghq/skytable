@@ -9,9 +9,10 @@ use url::Url;
 pub use backoff::Backoff;
 pub use http::USER_AGENT;
 
-use crate::{Cancel, Error, Fetched, Job, Phase, Query, result, tap, uws};
+use crate::{Cancel, Error, Fetched, Job, Phase, Progress, Query, result, tap, uws};
 
 pub const GAIA: &str = "https://gea.esac.esa.int/tap-server/tap";
+pub const GAIA_ROW_CAP: u64 = 3_000_000;
 
 #[derive(Clone, Debug)]
 pub struct Client {
@@ -37,12 +38,18 @@ impl Client {
         Client::new(GAIA).expect("the Gaia archive URL parses")
     }
 
-    pub fn run(&self, query: &Query, path: &Path, cancel: &Cancel) -> Result<Fetched, Error> {
+    pub fn run(
+        &self,
+        query: &Query,
+        path: &Path,
+        cancel: &Cancel,
+        progress: &Progress,
+    ) -> Result<Fetched, Error> {
         let job = self.submit(query)?;
 
         let fetched = self
             .wait(&job, cancel)
-            .and_then(|()| self.download(&job, path, cancel));
+            .and_then(|()| self.download(&job, path, cancel, progress));
 
         let _ = self.delete(&job);
 
@@ -99,7 +106,13 @@ impl Client {
         }
     }
 
-    pub fn download(&self, job: &Job, path: &Path, cancel: &Cancel) -> Result<Fetched, Error> {
+    pub fn download(
+        &self,
+        job: &Job,
+        path: &Path,
+        cancel: &Cancel,
+        progress: &Progress,
+    ) -> Result<Fetched, Error> {
         cancel.check()?;
         let response = http::get(&self.agent, &job.resource(&["results", "result"]))?;
 
@@ -108,6 +121,7 @@ impl Client {
             path,
             job.limit(),
             cancel,
+            progress,
         )
     }
 

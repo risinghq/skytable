@@ -1,18 +1,21 @@
-use std::io::{ErrorKind, Read, Write};
+use std::io::{Cursor, ErrorKind, Read, Write};
 use std::path::Path;
 
 use tempfile::NamedTempFile;
 
-use super::{Fetched, rows};
+use super::rows::{self, Layout};
+use super::{Fetched, Progress, Received};
 use crate::{Cancel, Error};
 
 const BLOCK: usize = 64 * 1024;
+const LONGEST_HEADER: usize = 4 * 1024 * 1024;
 
 pub(crate) fn save(
     mut body: impl Read,
     path: &Path,
     limit: u64,
     cancel: &Cancel,
+    progress: &Progress,
 ) -> Result<Fetched, Error> {
     let directory = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
@@ -25,7 +28,7 @@ pub(crate) fn save(
     builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
     let mut part = builder.tempfile_in(directory)?;
 
-    copy(&mut body, &mut part, cancel)?;
+    copy(&mut body, &mut part, cancel, progress)?;
 
     let rows = rows::count(part.as_file_mut())?;
     cancel.check()?;
@@ -37,8 +40,14 @@ pub(crate) fn save(
     })
 }
 
-fn copy(body: &mut impl Read, part: &mut NamedTempFile, cancel: &Cancel) -> Result<(), Error> {
+fn copy(
+    body: &mut impl Read,
+    part: &mut NamedTempFile,
+    cancel: &Cancel,
+    progress: &Progress,
+) -> Result<(), Error> {
     let mut block = vec![0; BLOCK];
+    let mut header = Header::default();
 
     loop {
         cancel.check()?;
@@ -51,9 +60,41 @@ fn copy(body: &mut impl Read, part: &mut NamedTempFile, cancel: &Cancel) -> Resu
         };
 
         part.write_all(&block[..read])?;
+
+        if let Some(received) = header.received(&block[..read]) {
+            progress.set(received);
+        }
     }
 
     part.as_file().sync_all()?;
 
     Ok(())
+}
+
+#[derive(Default)]
+struct Header {
+    start: Vec<u8>,
+    layout: Option<Layout>,
+    bytes: u64,
+}
+
+impl Header {
+    fn received(&mut self, read: &[u8]) -> Option<Received> {
+        self.bytes += read.len() as u64;
+
+        if self.layout.is_none() && self.start.len() < LONGEST_HEADER {
+            self.start.extend_from_slice(read);
+            self.layout = rows::layout(Cursor::new(&self.start)).ok();
+            if self.layout.is_some() {
+                self.start = Vec::new();
+            }
+        }
+
+        let layout = self.layout?;
+
+        Some(Received {
+            rows: layout.received(self.bytes),
+            total: layout.rows,
+        })
+    }
 }
