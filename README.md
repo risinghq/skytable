@@ -31,7 +31,8 @@ Linux needs.
 - [Selections](docs/selections.md): a lasso in any plot selects the same stars
   in every view and in the statistics.
 - [Calculated columns and filters](docs/columns-and-filters.md): derive absolute
-  magnitudes or cut on quality without leaving the window.
+  magnitudes, Galactic coordinates or space velocities, or cut on quality and
+  angular distance, without leaving the window.
 - [Crossmatch](docs/crossmatch.md): join two tables by sky position, by best
   match, all pairs, or the rows without a match.
 - [Export](docs/export.md): save the table, the filtered rows or a selection as

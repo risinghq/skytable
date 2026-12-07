@@ -38,5 +38,8 @@ passes. **Filtro activo** turns the filter off and on again.
 
 An invalid expression is explained in Spanish above its input, with the place
 where it fails, and that place is underlined. While you type a name, a list
-offers the columns that match. Tab, a click, or the arrow keys and Enter take
-one.
+offers the columns that match, then the functions whose name starts with it,
+shown with their arguments, such as `sep(ra, dec, ra0, dec0)`. Tab, a click, or
+the arrow keys and Enter take one. A function is written with its opening
+parenthesis. A call with the wrong number of arguments is explained with the
+same form.

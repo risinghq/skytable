@@ -1,8 +1,8 @@
 # The Hyades in proper motion
 
-Goal: find the Hyades as a clump in proper motion among nearby stars, and see
-that its members lie on a tight main sequence. This follows the Hyades example
-in Mark Taylor's TOPCAT tutorial.
+Goal: find the Hyades as a clump in proper motion among nearby stars, see that
+its members lie on a tight main sequence, and compute their Galactic space
+velocity. This follows the Hyades example in Mark Taylor's TOPCAT tutorial.
 
 ![The Hyades: the proper-motion clump selected with a lasso, its colour-magnitude diagram and its parallax histogram](../images/hyades.png)
 
@@ -39,6 +39,16 @@ in Mark Taylor's TOPCAT tutorial.
    has no unit, so tick **Invertir el eje y** to put bright stars at the top.
 6. Set the histogram's **Columna** to `parallax` and read the **Selección** line
    of `parallax` in the column statistics.
+7. Press **Expresiones**. Under **Columnas calculadas**, add three columns with
+   the **Unidad** `km/s`: `U`, `V` and `W`. Their **Expresión** is:
+
+   ```text
+   uvw_u(ra, dec, parallax, pmra, pmdec, radial_velocity)
+   ```
+
+   and the same with `uvw_v` and `uvw_w`.
+
+8. Read the **Selección** line of `U`, `V` and `W` in the column statistics.
 
 ## Result
 
@@ -47,11 +57,15 @@ median near 21.0 mas, so the cluster is about 48 pc away. In the
 colour-magnitude diagram the selection is a narrow main sequence, while the
 field stars spread round it.
 
-The workflow test takes 55 actions and about 28 s. The query takes 18 s, and 36
-of the actions are wheel notches to reach the clump.
+The selection's Galactic velocity relative to the Sun has medians near U = −42,
+V = −19 and W = −1 km/s. The means are near −40, −19 and −0.5 km/s, because the
+lasso also takes some field stars.
+
+The workflow test takes 68 actions and about 54 s. The query takes 17 s, 36 of
+the actions are wheel notches to reach the clump, and 13 add the three velocity
+columns.
 
 ## Not in skytable
 
-The tutorial then computes Galactic space velocities with `astromUVW` and shows
-the cluster in a 3-D cube. skytable has neither. See
-[the comparison with TOPCAT](../comparison.md).
+The tutorial then shows the cluster's velocities in a 3-D cube. skytable has no
+3-D plot. See [the comparison with TOPCAT](../comparison.md).

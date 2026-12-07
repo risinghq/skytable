@@ -8,7 +8,7 @@ _Exploring Gaia data with TOPCAT and STILTS_ and from Caballero (2018),
 | Workflow                                          | Uses                                           |
 | ------------------------------------------------- | ---------------------------------------------- |
 | [The distance of M4](m4.md)                       | Cone search, lasso, saved selection, histogram |
-| [The Hyades in proper motion](hyades.md)          | Filter, lasso, colour-magnitude diagram        |
+| [The Hyades in proper motion](hyades.md)          | Filter, lasso, colour-magnitude diagram, UVW   |
 | [Crossmatch a shifted copy](crossmatch.md)        | Calculated column, export, all three modes     |
 | [The parallax of sigma Orionis](sigma-orionis.md) | Calculated column, filter, statistics          |
 | [The local HR diagram](hr-diagram.md)             | A 300 000-row query, calculated column, filter |

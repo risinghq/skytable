@@ -90,6 +90,52 @@ Function names ignore case. Angles are in degrees.
 At a multiple of 90°, `sin`, `cos` and `tan` give exactly 0, 1 or −1, and `tan`
 of 90° or 270° is missing.
 
+## Astrometry functions
+
+The astrometry functions take Gaia's units: ICRS `ra` and `dec` in degrees,
+`parallax` in mas, `pmra` (which includes cos dec) and `pmdec` in mas/yr, and
+the radial velocity `rv` in km/s.
+
+| Function                                            | Gives                                                                |
+| --------------------------------------------------- | -------------------------------------------------------------------- |
+| `sep(ra, dec, ra0, dec0)`                           | The angle between two positions, in degrees.                         |
+| `gal_l(ra, dec)`                                    | Galactic longitude in degrees, from 0 to 360.                        |
+| `gal_b(ra, dec)`                                    | Galactic latitude in degrees.                                        |
+| `pm_l(ra, dec, pmra, pmdec)`                        | Proper motion along Galactic longitude in mas/yr. It includes cos b. |
+| `pm_b(ra, dec, pmra, pmdec)`                        | Proper motion along Galactic latitude in mas/yr.                     |
+| `uvw_u(ra, dec, parallax, pmra, pmdec, rv)`         | U, the velocity towards the Galactic centre, in km/s.                |
+| `uvw_v(ra, dec, parallax, pmra, pmdec, rv)`         | V, the velocity along the Galactic rotation, in km/s.                |
+| `uvw_w(ra, dec, parallax, pmra, pmdec, rv)`         | W, the velocity towards the north Galactic pole, in km/s.            |
+| `epoch_ra(ra, dec, parallax, pmra, pmdec, rv, dt)`  | Right ascension `dt` years later, in degrees, from 0 to 360.         |
+| `epoch_dec(ra, dec, parallax, pmra, pmdec, rv, dt)` | Declination `dt` years later, in degrees.                            |
+
+`sep` keeps full precision from 0 to 180°, at the poles and across `ra` 0. This
+condition keeps the stars within 2° of the Pleiades:
+
+```text
+sep(ra, dec, 56.75, 24.12) < 2
+```
+
+`gal_l` and `gal_b` rotate ICRS to Galactic coordinates with the matrix of the
+Hipparcos catalogue that the Gaia documentation uses. Sgr A\* at `ra` 266.41684,
+`dec` −29.00781 gives l = 359.944 and b = −0.046.
+
+U, V and W are relative to the Sun. The tangential velocity is 4.74047 · proper
+motion / parallax. The Hyades mean, `uvw_u(66.7, 15.9, 21.0, 101, -28, 39)` and
+its V and W, gives (−41.3, −19.3, −2.1) km/s. A parallax of 0 or below gives a
+missing velocity.
+
+`epoch_ra` and `epoch_dec` move the star on a straight line through space at
+constant velocity, the rigorous model of the Hipparcos catalogue (ESA 1997,
+volume 1, section 1.5.5). It includes the perspective acceleration of a nearby
+star. A missing `rv`, or a missing parallax or one of 0 or below, drops the
+radial motion: the star then moves at constant speed along a straight line
+tangent to the sky, which for a small `dt` is
+`ra + pmra * dt / (3600000 * cos(dec))` and `dec + pmdec * dt / 3600000`. A `dt`
+of 0 gives the position back.
+
+A `dec` outside −90 to 90 gives a missing result.
+
 ## Missing values
 
 A value is missing when:
@@ -102,7 +148,8 @@ A value is missing when:
   `exp(1000)`.
 
 A number computed from a missing value is missing, including `pow(x, 0)`,
-`min(x, y)` and `max(x, y)`. A number expression gives NaN for a missing value.
+`min(x, y)` and `max(x, y)`. The one exception is the parallax and `rv` of
+`epoch_ra` and `epoch_dec`. A number expression gives NaN for a missing value.
 
 A comparison with a missing operand is unknown. Conditions follow three-valued
 logic:
