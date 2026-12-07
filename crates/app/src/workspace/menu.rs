@@ -2,7 +2,7 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, Div, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyBinding,
     ParentElement, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window,
-    actions, anchored, deferred, div, px,
+    actions, anchored, deferred, div, point, px,
 };
 use skytable_core::table::Table;
 
@@ -306,37 +306,39 @@ fn options(
     });
 
     deferred(
-        anchored().snap_to_window_with_margin(px(8.0)).child(
-            div()
-                .id("menu")
-                .role(Role::ListBox)
-                .key_context(CONTEXT)
-                .on_action(cx.listener(|this, _: &Previous, window, cx| {
-                    this.move_in_menu(-1, window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &Next, window, cx| {
-                    this.move_in_menu(1, window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &First, window, cx| {
-                    this.move_in_menu(isize::MIN, window, cx);
-                }))
-                .on_action(cx.listener(|this, _: &Last, window, cx| {
-                    this.move_in_menu(isize::MAX, window, cx);
-                }))
-                .track_scroll(&menu.scroll)
-                .occlude()
-                .mt(theme::CONTROL + px(4.0))
-                .w(px(SETTINGS_WIDTH - 32.0))
-                .max_h(px(MENU_HEIGHT))
-                .overflow_y_scroll()
-                .p(px(4.0))
-                .bg(theme::neutral(1))
-                .border_1()
-                .border_color(theme::neutral(6))
-                .rounded(theme::RADIUS)
-                .shadow_md()
-                .children(options),
-        ),
+        anchored()
+            .offset(point(px(0.0), theme::CONTROL + px(4.0)))
+            .snap_to_window_with_margin(px(8.0))
+            .child(
+                div()
+                    .id("menu")
+                    .role(Role::ListBox)
+                    .key_context(CONTEXT)
+                    .on_action(cx.listener(|this, _: &Previous, window, cx| {
+                        this.move_in_menu(-1, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &Next, window, cx| {
+                        this.move_in_menu(1, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &First, window, cx| {
+                        this.move_in_menu(isize::MIN, window, cx);
+                    }))
+                    .on_action(cx.listener(|this, _: &Last, window, cx| {
+                        this.move_in_menu(isize::MAX, window, cx);
+                    }))
+                    .track_scroll(&menu.scroll)
+                    .occlude()
+                    .w(px(SETTINGS_WIDTH - 32.0))
+                    .max_h(px(MENU_HEIGHT))
+                    .overflow_y_scroll()
+                    .p(px(4.0))
+                    .bg(theme::neutral(1))
+                    .border_1()
+                    .border_color(theme::neutral(6))
+                    .rounded(theme::RADIUS)
+                    .shadow_md()
+                    .children(options),
+            ),
     )
     .with_priority(2)
 }
