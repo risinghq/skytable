@@ -1,6 +1,7 @@
 mod cell;
 mod order;
 mod stats;
+mod unit;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use crate::select::Selection;
 pub use cell::rounded;
 pub use order::{Direction, sort, visible};
 pub use stats::{Integer, Stats};
+pub use unit::readable_unit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Precision {
@@ -158,8 +160,15 @@ impl Column {
         }
     }
 
+    pub fn shown_unit(&self) -> Option<String> {
+        self.unit
+            .as_deref()
+            .map(readable_unit)
+            .filter(|unit| !unit.is_empty())
+    }
+
     pub fn label(&self) -> String {
-        match &self.unit {
+        match self.shown_unit() {
             Some(unit) => format!("{} ({unit})", self.name),
             None => self.name.clone(),
         }

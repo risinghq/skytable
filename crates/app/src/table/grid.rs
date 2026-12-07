@@ -313,7 +313,7 @@ fn header(doc: &Entity<Document>, document: &Document, layout: &Layout) -> impl 
                     .text_size(theme::TEXT_SMALL)
                     .text_color(theme::neutral(11))
                     .whitespace_nowrap()
-                    .child(column.unit.clone().unwrap_or_default()),
+                    .child(column.shown_unit().unwrap_or_default()),
             )
     });
 

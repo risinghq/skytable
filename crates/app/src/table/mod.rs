@@ -19,13 +19,11 @@ pub fn widths(table: &Table) -> Vec<f32> {
         .columns()
         .iter()
         .map(|column| {
-            let header = column.name.chars().count().max(
-                column
-                    .unit
-                    .as_deref()
-                    .map_or(0, |unit| unit.chars().count())
-                    + 2,
-            );
+            let header = column
+                .name
+                .chars()
+                .count()
+                .max(column.shown_unit().map_or(0, |unit| unit.chars().count()) + 2);
             let cells = (0..sample)
                 .filter_map(|row| column.cell(row))
                 .map(|cell| cell.len())
