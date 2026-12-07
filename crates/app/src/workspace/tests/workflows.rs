@@ -403,8 +403,19 @@ WHERE parallax > 15 AND parallax_over_error > 5 AND radial_velocity IS NOT NULL"
     run.click("plot-settings");
     run.choose(Y_AXIS[0], "g_abs");
 
+    run.step("add the space velocities U, V and W");
+    run.click("expressions");
+    for (name, function) in [("U", "uvw_u"), ("V", "uvw_v"), ("W", "uvw_w")] {
+        run.add_column(
+            name,
+            Some("km/s"),
+            &format!("{function}(ra, dec, parallax, pmra, pmdec, radial_velocity)"),
+        );
+    }
+
     let parallax = run.selected_stats("parallax");
     let g_abs = run.selected_stats("g_abs");
+    let [u, v, w] = ["U", "V", "W"].map(|name| run.selected_stats(name));
     run.report(&[
         ("rows", rows.to_string(), "about 60 000"),
         ("selected", selected.to_string(), "about 200"),
@@ -415,8 +426,14 @@ WHERE parallax > 15 AND parallax_over_error > 5 AND radial_velocity IS NOT NULL"
             "about 47 pc",
         ),
         ("g_abs", stats(&g_abs), "a main sequence"),
+        ("U", stats(&u), "mean near -42 km/s"),
+        ("V", stats(&v), "mean near -19 km/s"),
+        ("W", stats(&w), "mean near -1 km/s"),
     ]);
     assert_near("Hyades parallax", parallax.mean, 21.0, 2.0);
+    assert_near("Hyades U", u.median, -42.0, 2.0);
+    assert_near("Hyades V", v.median, -19.0, 2.0);
+    assert_near("Hyades W", w.median, -1.0, 2.0);
 }
 
 #[gpui::test]
