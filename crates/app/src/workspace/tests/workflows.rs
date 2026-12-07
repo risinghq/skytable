@@ -434,6 +434,10 @@ WHERE parallax > 15 AND parallax_over_error > 5 AND radial_velocity IS NOT NULL"
     assert_near("Hyades U", u.median, -42.0, 2.0);
     assert_near("Hyades V", v.median, -19.0, 2.0);
     assert_near("Hyades W", w.median, -1.0, 2.0);
+    assert!(
+        run.read(|document| document.plots[0].axes.y.inverted),
+        "the g_abs the query computed grows downward"
+    );
 }
 
 #[gpui::test]
