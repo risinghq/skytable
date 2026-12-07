@@ -3,9 +3,9 @@ use std::time::Instant;
 
 use gpui::RenderImage;
 use image::{Frame, RgbaImage};
-use skytable_core::plot::{Density, View, shade};
-use skytable_core::select::Selection;
+use skytable_core::plot::{Density, Layer as Shaded, Ramp, View, shade};
 
+use super::Layer;
 use super::series::Series;
 use crate::{theme, timing};
 
@@ -41,7 +41,7 @@ pub fn build(
     series: &Series,
     binned: Option<Arc<Density>>,
     key: RasterKey,
-    selection: &Selection,
+    layers: &[Layer],
 ) -> Raster {
     let start = Instant::now();
     let (width, height) = (key.size.0 as usize, key.size.1 as usize);
@@ -54,13 +54,7 @@ pub fn build(
     });
     let binning = start.elapsed();
 
-    let selected = density.selected(selection);
-    let pixels = shade(
-        density.all(),
-        &selected,
-        &theme::density(),
-        &theme::highlight(),
-    );
+    let pixels = shade_layers(&density, layers);
     let bytes: Vec<u8> = pixels
         .into_iter()
         .flat_map(|[r, g, b, a]| [b, g, r, a])
@@ -81,4 +75,19 @@ pub fn build(
         image,
         density,
     }
+}
+
+pub fn shade_layers(density: &Density, layers: &[Layer]) -> Vec<[u8; 4]> {
+    let counts: Vec<Vec<u32>> = layers
+        .iter()
+        .map(|layer| density.selected(&layer.rows))
+        .collect();
+    let ramps: Vec<Ramp> = layers.iter().map(|layer| layer.ink.ramp()).collect();
+    let shaded: Vec<Shaded> = counts
+        .iter()
+        .zip(&ramps)
+        .map(|(selected, ramp)| Shaded { selected, ramp })
+        .collect();
+
+    shade(density.all(), &shaded, &theme::density())
 }

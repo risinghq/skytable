@@ -83,7 +83,7 @@ pub fn density() -> Ramp {
     )
 }
 
-pub fn highlight() -> Ramp {
+fn highlight() -> Ramp {
     Ramp::new(
         Oklch::new(0.62, 0.17, ACCENT_HUE),
         Oklch::new(0.40, 0.21, ACCENT_HUE),
@@ -105,6 +105,16 @@ impl Ink {
         match self {
             Ink::Selection => accent(),
             Ink::Saved(colour) => oklch(0.6, 0.15, saved_hue(colour)),
+        }
+    }
+
+    pub fn ramp(self) -> Ramp {
+        match self {
+            Ink::Selection => highlight(),
+            Ink::Saved(colour) => Ramp::new(
+                Oklch::new(0.7, 0.15, saved_hue(colour)),
+                Oklch::new(0.42, 0.15, saved_hue(colour)),
+            ),
         }
     }
 }

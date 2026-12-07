@@ -122,7 +122,10 @@ fn histogram_section(
     let (column, bins, log) = (state.column, state.bins, state.log);
     let (normal, fit) = (state.normal, state.fit);
     let fitted = state.current().map(|binned| binned.fit);
-    let selecting = !document.selection.is_empty();
+    let selecting = document
+        .layers
+        .iter()
+        .any(|layer| layer.ink == theme::Ink::Selection);
     let title = text::histogram_title(&data.table.columns()[column].name);
 
     let step = |by: isize| {

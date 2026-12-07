@@ -14,6 +14,6 @@ pub use density::Density;
 pub use fit::Gaussian;
 pub use histogram::Histogram;
 pub use scale::{Scale, View};
-pub use shade::{Ramp, shade};
+pub use shade::{Layer, Ramp, shade};
 pub use ticks::{Ticks, ticks};
 pub use wrap::unwrap;

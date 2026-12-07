@@ -152,7 +152,7 @@ impl Document {
         cx: &mut Context<Self>,
     ) {
         let generation = self.generation;
-        let selection = self.selection.clone();
+        let layers = self.layers.clone();
         let Some(state) = self.plots.get_mut(plot) else {
             return;
         };
@@ -181,8 +181,7 @@ impl Document {
             .and_then(|raster| raster.reusable(&key));
         state.pending = true;
 
-        let job =
-            cx.background_spawn(async move { raster::build(&series, binned, key, &selection) });
+        let job = cx.background_spawn(async move { raster::build(&series, binned, key, &layers) });
 
         cx.spawn(async move |this, cx| {
             let raster = job.await;

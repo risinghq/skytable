@@ -5,7 +5,8 @@ use skytable_core::plot::{Counts, Gaussian, Histogram, Scale};
 use skytable_core::table::rounded;
 
 use super::axes::{self, Anchor, Axis, Ruler};
-use crate::document::{Document, Values};
+use crate::document::{Document, Layer, Values, fitted_counts};
+use crate::theme::Ink;
 use crate::{text, theme, timing};
 
 const GAP_FROM: Pixels = px(4.0);
@@ -48,18 +49,20 @@ impl Shape {
         fit: Option<Gaussian>,
         view: Scale,
         options: Options,
-        selecting: bool,
+        layers: &[Layer],
     ) -> Self {
         let peak = |counts: &[u32]| f64::from(counts.iter().copied().max().unwrap_or(0).max(1));
-        let (all_peak, selected_peak) = (peak(histogram.all()), peak(histogram.selected()));
-        let (all_unit, selected_unit) = if options.normal {
-            (all_peak, selected_peak)
-        } else {
-            (1.0, 1.0)
+        let unit = |counts: &[u32]| {
+            if options.normal { peak(counts) } else { 1.0 }
         };
+        let all_unit = unit(histogram.all());
+        let fitted_unit = unit(fitted_counts(histogram, layers));
+        let layer_units: Vec<f64> = (0..histogram.layers())
+            .map(|layer| unit(histogram.selected(layer)))
+            .collect();
 
         let counts = if options.normal {
-            Counts::normalised(1.0 / all_peak, options.log)
+            Counts::normalised(1.0 / all_unit, options.log)
         } else {
             Counts::new(histogram.tallest(), options.log)
         };
@@ -69,42 +72,46 @@ impl Shape {
             counts
         };
 
-        let mut series = vec![(
-            histogram.all(),
-            all_unit,
-            if selecting {
-                theme::neutral(8)
-            } else {
-                theme::neutral(11)
-            },
-        )];
-        if selecting {
-            series.push((histogram.selected(), selected_unit, theme::accent()));
+        let layering = !layers.is_empty();
+        let base = if layering {
+            theme::neutral(8)
+        } else {
+            theme::neutral(11)
+        };
+
+        let mut blocks = Vec::new();
+        let mut present = Vec::with_capacity(layers.len());
+        let block = |bin: usize, count: u32, unit: f64, colour: Rgba| Block {
+            from: view.fraction(histogram.edge(bin)),
+            to: view.fraction(histogram.edge(bin + 1)),
+            height: counts.height(f64::from(count) / unit),
+            colour,
+        };
+
+        for (bin, &count) in histogram.all().iter().enumerate() {
+            if count > 0 {
+                blocks.push(block(bin, count, all_unit, base));
+            }
+
+            present.clear();
+            present.extend(
+                (0..histogram.layers())
+                    .map(|layer| (histogram.selected(layer)[bin], layer))
+                    .filter(|&(count, _)| count > 0),
+            );
+            present.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+
+            blocks.extend(present.iter().map(|&(count, layer)| {
+                block(bin, count, layer_units[layer], layers[layer].ink.solid())
+            }));
         }
 
-        let blocks = series
-            .iter()
-            .flat_map(|&(heights, unit, colour)| {
-                heights
-                    .iter()
-                    .enumerate()
-                    .filter(|&(_, &count)| count > 0)
-                    .map(move |(bin, &count)| Block {
-                        from: view.fraction(histogram.edge(bin)),
-                        to: view.fraction(histogram.edge(bin + 1)),
-                        height: counts.height(f64::from(count) / unit),
-                        colour,
-                    })
-            })
-            .collect();
-
-        let outline = if options.normal && selecting {
+        let outline = if options.normal && layering {
             steps(histogram, view, counts, all_unit)
         } else {
             Vec::new()
         };
 
-        let fitted_unit = if selecting { selected_unit } else { all_unit };
         let curve = match fit.filter(|_| options.fit) {
             Some(curve) => (0..=CURVE_SAMPLES)
                 .map(|step| {
@@ -132,8 +139,8 @@ impl Shape {
         }
     }
 
-    pub fn count_title(&self, selecting: bool) -> &'static str {
-        match (selecting, self.normal) {
+    pub fn count_title(&self, layering: bool) -> &'static str {
+        match (layering, self.normal) {
             (true, _) => "",
             (false, true) => text::NORMAL_AXIS,
             (false, false) => text::COUNT_AXIS,
@@ -170,13 +177,33 @@ fn steps(histogram: &Histogram, view: Scale, counts: Counts, unit: f64) -> Vec<(
     points
 }
 
+pub(super) fn legend(layers: &[Layer]) -> Vec<(Rgba, String)> {
+    if layers.is_empty() {
+        return Vec::new();
+    }
+
+    let all = (theme::neutral(8), text::ALL_ROWS.to_string());
+    let named = layers
+        .iter()
+        .map(|layer| (layer.ink.solid(), layer.name.clone()));
+
+    std::iter::once(all).chain(named).collect()
+}
+
+pub(super) fn missing_in_selection(histogram: &Histogram, layers: &[Layer]) -> Option<usize> {
+    layers
+        .iter()
+        .position(|layer| layer.ink == Ink::Selection)
+        .map(|layer| histogram.missing_selected(layer))
+}
+
 struct Drawn {
     view: Scale,
     options: Options,
     range: Option<(f64, f64)>,
     binned: Option<(Histogram, Option<Gaussian>)>,
+    layers: Arc<Vec<Layer>>,
     values: Arc<Values>,
-    selecting: bool,
 }
 
 pub fn paint(doc: &Entity<Document>, area: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
@@ -185,8 +212,9 @@ pub fn paint(doc: &Entity<Document>, area: Bounds<Pixels>, window: &mut Window, 
     let Some(drawn) = drawn(doc, cx) else {
         return;
     };
+    let layering = !drawn.layers.is_empty();
     let shape = drawn.binned.as_ref().map(|(histogram, fit)| {
-        Shape::new(histogram, *fit, drawn.view, drawn.options, drawn.selecting)
+        Shape::new(histogram, *fit, drawn.view, drawn.options, &drawn.layers)
     });
 
     if let Some(range) = drawn.range {
@@ -225,7 +253,7 @@ pub fn paint(doc: &Entity<Document>, area: Bounds<Pixels>, window: &mut Window, 
             .unwrap_or_default(),
         title: shape
             .as_ref()
-            .map_or(text::COUNT_AXIS, |shape| shape.count_title(drawn.selecting)),
+            .map_or(text::COUNT_AXIS, |shape| shape.count_title(layering)),
     };
     axes::paint(area, &x, &y, window, cx);
 
@@ -241,8 +269,8 @@ pub fn paint(doc: &Entity<Document>, area: Bounds<Pixels>, window: &mut Window, 
         );
     }
 
-    let caption_end = if drawn.selecting {
-        paint_legend(area, window, cx)
+    let caption_end = if layering {
+        paint_legend(area, &legend(&drawn.layers), window, cx)
     } else {
         area.left() + axes::width(y.title, theme::TEXT_BODY, window)
     };
@@ -250,7 +278,7 @@ pub fn paint(doc: &Entity<Document>, area: Bounds<Pixels>, window: &mut Window, 
     if let Some((histogram, _)) = &drawn.binned {
         let forms = text::missing_rows(
             histogram.missing().saturating_sub(drawn.values.hidden),
-            drawn.selecting.then(|| histogram.missing_selected()),
+            missing_in_selection(histogram, &drawn.layers),
         );
         let room = area.right() - caption_end - LEGEND_GAP;
 
@@ -286,6 +314,7 @@ fn paint_missing(
 fn drawn(doc: &Entity<Document>, cx: &App) -> Option<Drawn> {
     let document = doc.read(cx);
     let state = document.histogram.as_ref()?;
+    let binned = state.current();
 
     Some(Drawn {
         view: state.view,
@@ -295,11 +324,11 @@ fn drawn(doc: &Entity<Document>, cx: &App) -> Option<Drawn> {
             fit: state.fit,
         },
         range: state.range,
-        binned: state
-            .current()
-            .map(|binned| (binned.histogram.clone(), binned.fit)),
+        binned: binned.map(|binned| (binned.histogram.clone(), binned.fit)),
+        layers: binned
+            .map(|binned| binned.layers.clone())
+            .unwrap_or_default(),
         values: state.values.clone()?,
-        selecting: !document.selection.is_empty(),
     })
 }
 
@@ -383,16 +412,23 @@ fn paint_edges(area: Bounds<Pixels>, (from, to): (f64, f64), window: &mut Window
     }
 }
 
-fn paint_legend(area: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> Pixels {
+fn paint_legend(
+    area: Bounds<Pixels>,
+    entries: &[(Rgba, String)],
+    window: &mut Window,
+    cx: &mut App,
+) -> Pixels {
     let top = area.top() - CAPTION;
     let mut left = area.left();
 
-    for (colour, label) in [
-        (theme::neutral(8), text::ALL_ROWS),
-        (theme::accent(), text::SELECTED_ROWS),
-    ] {
+    for (colour, label) in entries {
+        let wide = SWATCH + SWATCH_GAP + axes::width(label, theme::TEXT_SMALL, window);
+        if left + wide > area.right() {
+            break;
+        }
+
         let swatch = Bounds::new(point(left, top + SWATCH_GAP), size(SWATCH, SWATCH));
-        window.paint_quad(fill(swatch, colour));
+        window.paint_quad(fill(swatch, *colour));
 
         left += SWATCH + SWATCH_GAP;
         left += axes::text(

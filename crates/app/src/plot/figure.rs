@@ -4,18 +4,18 @@ use gpui::Rgba;
 use skytable_core::figure::{
     Axis, Bar, Body, Colour, Figure, Layout, Line, Note, Style, Swatch, Tick,
 };
-use skytable_core::plot::{Density, Histogram, Scale, View, shade};
+use skytable_core::plot::{Density, Histogram, Scale, View};
 use skytable_core::select::Selection;
 
 use super::axes::{self, Ruler};
-use super::histogram::{CURVE_WIDTH, OUTLINE_WIDTH, Options, Shape};
+use super::histogram::{self, CURVE_WIDTH, OUTLINE_WIDTH, Options, Shape};
 use super::{dot, heading};
-use crate::document::{Document, Pane, Series, Values};
+use crate::document::{Document, Layer, Pane, Series, Values, fitted_counts, shade_layers};
 use crate::{text, theme};
 
 pub struct Sketch {
     title: String,
-    selection: Arc<Selection>,
+    layers: Arc<Vec<Layer>>,
     kind: Kind,
 }
 
@@ -35,7 +35,7 @@ enum Kind {
 impl Sketch {
     pub fn new(document: &Document, pane: Pane) -> Option<Self> {
         let title = heading(document, pane)?.title;
-        let selection = document.selection.clone();
+        let layers = document.layers.clone();
 
         let kind = match pane {
             Pane::Plot(index) => {
@@ -64,7 +64,7 @@ impl Sketch {
 
         Some(Self {
             title,
-            selection,
+            layers,
             kind,
         })
     }
@@ -105,14 +105,8 @@ impl Sketch {
                     height as usize,
                 )
                 .with_dots(dot(layout.scale));
-                let selected = density.selected(&self.selection);
 
-                figure.body = Body::Density(shade(
-                    density.all(),
-                    &selected,
-                    &theme::density(),
-                    &theme::highlight(),
-                ));
+                figure.body = Body::Density(shade_layers(&density, &self.layers));
                 figure.x = axis(&series.x.label, axes::rulers(view.x, x_target, &series.x));
                 figure.y = axis(&series.y.label, axes::rulers(view.y, y_target, &series.y));
             }
@@ -122,20 +116,16 @@ impl Sketch {
                 bins,
                 options,
             } => {
+                let selections: Vec<&Selection> =
+                    self.layers.iter().map(|layer| &*layer.rows).collect();
                 let histogram =
-                    Histogram::new(&values.values, view.start, view.end, bins, &self.selection);
-                let selecting = !self.selection.is_empty();
+                    Histogram::new(&values.values, view.start, view.end, bins, &selections);
+                let layering = !self.layers.is_empty();
                 let fit = options
                     .fit
-                    .then(|| {
-                        histogram.gaussian(if selecting {
-                            histogram.selected()
-                        } else {
-                            histogram.all()
-                        })
-                    })
+                    .then(|| histogram.gaussian(fitted_counts(&histogram, &self.layers)))
                     .flatten();
-                let shape = Shape::new(&histogram, fit, view, options, selecting);
+                let shape = Shape::new(&histogram, fit, view, options, &self.layers);
 
                 figure.body = Body::Bars(
                     shape
@@ -166,17 +156,15 @@ impl Sketch {
                     colour: bytes(theme::fit_ink()),
                 });
                 figure.x = axis(&values.label, axes::rulers(view, x_target, &values));
-                figure.y = axis(shape.count_title(selecting), shape.rulers(y_target));
+                figure.y = axis(shape.count_title(layering), shape.rulers(y_target));
 
-                if selecting {
-                    figure.legend = vec![
-                        swatch(theme::neutral(8), text::ALL_ROWS),
-                        swatch(theme::accent(), text::SELECTED_ROWS),
-                    ];
-                }
+                figure.legend = histogram::legend(&self.layers)
+                    .into_iter()
+                    .map(|(colour, label)| swatch(colour, &label))
+                    .collect();
                 figure.caption = text::missing_rows(
                     histogram.missing().saturating_sub(values.hidden),
-                    selecting.then(|| histogram.missing_selected()),
+                    histogram::missing_in_selection(&histogram, &self.layers),
                 );
             }
         }

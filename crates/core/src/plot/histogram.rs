@@ -10,63 +10,69 @@ pub struct Histogram {
     low: f64,
     high: f64,
     all: Vec<u32>,
-    selected: Vec<u32>,
+    selected: Vec<Vec<u32>>,
     missing: usize,
-    missing_selected: usize,
+    missing_selected: Vec<usize>,
 }
 
 struct Tally {
     all: Vec<u32>,
-    selected: Vec<u32>,
+    selected: Vec<Vec<u32>>,
     missing: usize,
-    missing_selected: usize,
+    missing_selected: Vec<usize>,
 }
 
 impl Tally {
-    fn new(bins: usize) -> Self {
+    fn new(bins: usize, layers: usize) -> Self {
         Self {
             all: vec![0; bins],
-            selected: vec![0; bins],
+            selected: vec![vec![0; bins]; layers],
             missing: 0,
-            missing_selected: 0,
+            missing_selected: vec![0; layers],
         }
     }
 
     fn merge(mut self, other: Tally) -> Self {
-        for (sum, count) in self.all.iter_mut().zip(other.all) {
-            *sum += count;
-        }
-        for (sum, count) in self.selected.iter_mut().zip(other.selected) {
-            *sum += count;
+        add(&mut self.all, &other.all);
+        for (sums, counts) in self.selected.iter_mut().zip(&other.selected) {
+            add(sums, counts);
         }
 
         self.missing += other.missing;
-        self.missing_selected += other.missing_selected;
+        add(&mut self.missing_selected, &other.missing_selected);
         self
     }
 }
 
+fn add<T: Copy + std::ops::AddAssign>(sums: &mut [T], counts: &[T]) {
+    for (sum, &count) in sums.iter_mut().zip(counts) {
+        *sum += count;
+    }
+}
+
 impl Histogram {
-    pub fn new(values: &[f64], from: f64, to: f64, bins: usize, selection: &Selection) -> Self {
+    pub fn new(values: &[f64], from: f64, to: f64, bins: usize, selections: &[&Selection]) -> Self {
         let bins = bins.max(1);
+        let layers = selections.len();
         let (low, high) = (from.min(to), from.max(to));
         let span = Scale::new(low, high);
         let counted = low < high && low.is_finite() && high.is_finite();
-        let mask = selection.mask();
 
         let tally = values
             .par_chunks(CHUNK)
             .enumerate()
             .map(|(chunk, values)| {
                 let first = chunk * CHUNK;
-                let mut tally = Tally::new(bins);
+                let mut tally = Tally::new(bins, layers);
 
                 for (offset, &value) in values.iter().enumerate() {
-                    let chosen = mask.get(first + offset).copied().unwrap_or(false);
+                    let row = first + offset;
 
                     if !value.is_finite() {
                         tally.missing += 1;
-                        tally.missing_selected += usize::from(chosen);
+                        for (layer, selection) in selections.iter().enumerate() {
+                            tally.missing_selected[layer] += usize::from(selection.contains(row));
+                        }
                         continue;
                     }
 
@@ -76,12 +82,14 @@ impl Histogram {
 
                     let bin = ((span.fraction(value) * bins as f64) as usize).min(bins - 1);
                     tally.all[bin] += 1;
-                    tally.selected[bin] += u32::from(chosen);
+                    for (layer, selection) in selections.iter().enumerate() {
+                        tally.selected[layer][bin] += u32::from(selection.contains(row));
+                    }
                 }
 
                 tally
             })
-            .reduce(|| Tally::new(bins), Tally::merge);
+            .reduce(|| Tally::new(bins, layers), Tally::merge);
 
         Self {
             low,
@@ -105,16 +113,20 @@ impl Histogram {
         &self.all
     }
 
-    pub fn selected(&self) -> &[u32] {
-        &self.selected
+    pub fn layers(&self) -> usize {
+        self.selected.len()
+    }
+
+    pub fn selected(&self, layer: usize) -> &[u32] {
+        &self.selected[layer]
     }
 
     pub fn missing(&self) -> usize {
         self.missing
     }
 
-    pub fn missing_selected(&self) -> usize {
-        self.missing_selected
+    pub fn missing_selected(&self, layer: usize) -> usize {
+        self.missing_selected[layer]
     }
 
     pub fn tallest(&self) -> u32 {

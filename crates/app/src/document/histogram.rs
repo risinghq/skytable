@@ -3,8 +3,10 @@ use std::time::Instant;
 
 use gpui::{AppContext, Context};
 use skytable_core::plot::{Gaussian, Histogram, Scale};
+use skytable_core::select::Selection;
 
-use super::{Document, Values};
+use super::{Document, Layer, Values};
+use crate::theme::Ink;
 use crate::timing;
 
 pub const BINS: [usize; 10] = [10, 20, 30, 50, 75, 100, 150, 200, 300, 500];
@@ -22,6 +24,7 @@ pub struct Binned {
     pub key: BinsKey,
     pub histogram: Histogram,
     pub fit: Option<Gaussian>,
+    pub layers: Arc<Vec<Layer>>,
 }
 
 pub struct HistogramPlot {
@@ -170,7 +173,7 @@ impl Document {
 
     pub fn want_bins(&mut self, cx: &mut Context<Self>) {
         let generation = self.generation;
-        let selection = self.selection.clone();
+        let layers = self.layers.clone();
         let Some(state) = self.histogram.as_mut() else {
             return;
         };
@@ -196,31 +199,29 @@ impl Document {
 
         let job = cx.background_spawn(async move {
             let start = Instant::now();
+            let selections: Vec<&Selection> =
+                layers.iter().map(|layer| &*layer.rows).collect();
             let histogram = Histogram::new(
                 &values.values,
                 key.span.start,
                 key.span.end,
                 key.bins,
-                &selection,
+                &selections,
             );
-            let fitted = if selection.is_empty() {
-                histogram.all()
-            } else {
-                histogram.selected()
-            };
-            let fit = histogram.gaussian(fitted);
+            let fit = histogram.gaussian(fitted_counts(&histogram, &layers));
 
             timing::report(format_args!(
-                "histogram of {} rows in {} bins, {} selected, with its fit, on a background thread: {:.1} ms",
+                "histogram of {} rows in {} bins, {} layers, with its fit, on a background thread: {:.1} ms",
                 values.values.len(),
                 key.bins,
-                selection.count(),
+                layers.len(),
                 timing::ms(start.elapsed()),
             ));
             Binned {
                 key,
                 histogram,
                 fit,
+                layers,
             }
         });
 
@@ -240,4 +241,11 @@ impl Document {
         })
         .detach();
     }
+}
+
+pub fn fitted_counts<'a>(histogram: &'a Histogram, layers: &[Layer]) -> &'a [u32] {
+    layers
+        .iter()
+        .position(|layer| layer.ink == Ink::Selection)
+        .map_or_else(|| histogram.all(), |layer| histogram.selected(layer))
 }

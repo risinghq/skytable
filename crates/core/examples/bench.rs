@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use palette::Oklch;
 use skytable_core::figure::{self, Axis, Body, Figure, Layout, Style};
-use skytable_core::plot::{Density, Histogram, Ramp, Scale, View, shade};
+use skytable_core::plot::{Density, Histogram, Layer, Ramp, Scale, View, shade};
 use skytable_core::select::{Interval, Lasso, Selection};
 use skytable_core::table::{Direction, Table, sort, visible};
 use skytable_core::{ecsv, fits, sample, save};
@@ -77,7 +77,11 @@ fn main() {
         let highlight = Ramp::new(Oklch::new(0.64, 0.17, 255.0), Oklch::new(0.42, 0.22, 262.0));
         let shade_time = median(|| {
             for (density, selected) in densities.iter().zip(&selected) {
-                std::hint::black_box(shade(density.all(), selected, &base, &highlight));
+                let layer = Layer {
+                    selected,
+                    ramp: &highlight,
+                };
+                std::hint::black_box(shade(density.all(), &[layer], &base));
             }
         });
 
@@ -96,13 +100,16 @@ fn main() {
         });
 
         let span = Scale::fit(cmd.1);
-        let none = Selection::default();
         let histogram_time = median(|| {
-            std::hint::black_box(Histogram::new(cmd.1, span.start, span.end, BINS, &none));
+            std::hint::black_box(Histogram::new(cmd.1, span.start, span.end, BINS, &[]));
         });
         let histogram_selected_time = median(|| {
             std::hint::black_box(Histogram::new(
-                cmd.1, span.start, span.end, BINS, &selection,
+                cmd.1,
+                span.start,
+                span.end,
+                BINS,
+                &[&selection],
             ));
         });
 
@@ -179,7 +186,12 @@ fn export_row(
         let (width, height) = layout.pixels();
         let density = Density::new(x, y, view, width as usize, height as usize);
         let base = Ramp::new(Oklch::new(0.68, 0.02, 255.0), Oklch::new(0.24, 0.03, 260.0));
-        let pixels = shade(density.all(), &density.selected(selection), &base, &base);
+        let selected = density.selected(selection);
+        let layer = Layer {
+            selected: &selected,
+            ramp: &base,
+        };
+        let pixels = shade(density.all(), &[layer], &base);
         let plot = Figure {
             layout,
             title: "phot_g_mean_mag against bp_rp".into(),

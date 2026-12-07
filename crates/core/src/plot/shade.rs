@@ -33,7 +33,13 @@ impl Ramp {
     }
 }
 
-pub fn shade(all: &[u32], selected: &[u32], base: &Ramp, highlight: &Ramp) -> Vec<[u8; 4]> {
+#[derive(Debug, Clone, Copy)]
+pub struct Layer<'a> {
+    pub selected: &'a [u32],
+    pub ramp: &'a Ramp,
+}
+
+pub fn shade(all: &[u32], layers: &[Layer], base: &Ramp) -> Vec<[u8; 4]> {
     let max = all.iter().copied().max().unwrap_or(0);
     let scale = if max > 1 {
         1.0 / (max as f32).ln()
@@ -42,26 +48,35 @@ pub fn shade(all: &[u32], selected: &[u32], base: &Ramp, highlight: &Ramp) -> Ve
     };
 
     all.par_iter()
-        .zip(selected)
-        .map(|(&all, &selected)| {
-            if all == 0 {
-                return [0; 4];
-            }
+        .enumerate()
+        .map_init(
+            || Vec::with_capacity(layers.len()),
+            |present: &mut Vec<(u32, usize)>, (cell, &all)| {
+                if all == 0 {
+                    return [0; 4];
+                }
 
-            let t = (all as f32).ln() * scale;
-            let plain = base.at(t);
+                let t = (all as f32).ln() * scale;
 
-            if selected == 0 {
-                return plain;
-            }
+                present.clear();
+                present.extend(layers.iter().enumerate().filter_map(|(index, layer)| {
+                    let selected = layer.selected.get(cell).copied().unwrap_or(0);
+                    (selected > 0).then_some((selected, index))
+                }));
+                present.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
 
-            let share = selected as f32 / all as f32;
-            mix(
-                plain,
-                highlight.at(t),
-                HIGHLIGHT_FLOOR + (1.0 - HIGHLIGHT_FLOOR) * share,
-            )
-        })
+                present
+                    .iter()
+                    .fold(base.at(t), |colour, &(selected, index)| {
+                        let share = selected as f32 / all as f32;
+                        mix(
+                            colour,
+                            layers[index].ramp.at(t),
+                            HIGHLIGHT_FLOOR + (1.0 - HIGHLIGHT_FLOOR) * share,
+                        )
+                    })
+            },
+        )
         .collect()
 }
 
@@ -77,16 +92,28 @@ fn mix(from: [u8; 4], to: [u8; 4], weight: f32) -> [u8; 4] {
 mod tests {
     use palette::Oklch;
 
-    use super::{Ramp, shade};
+    use super::{Layer, Ramp, shade};
 
     #[test]
     fn shades_cells_by_density_and_selected_share() {
         let base = Ramp::new(Oklch::new(0.7, 0.0, 0.0), Oklch::new(0.2, 0.0, 0.0));
         let highlight = Ramp::new(Oklch::new(0.6, 0.2, 260.0), Oklch::new(0.4, 0.2, 260.0));
-        let all = [0, 1, 100, 100, 100];
-        let selected = [0, 0, 0, 100, 1];
+        let field = Ramp::new(Oklch::new(0.7, 0.2, 50.0), Oklch::new(0.5, 0.2, 50.0));
+        let all = [0, 1, 100, 100, 100, 100, 100];
+        let selected = [0, 0, 0, 100, 1, 0, 10];
+        let wide = [0, 0, 0, 0, 0, 100, 100];
 
-        let pixels = shade(&all, &selected, &base, &highlight);
+        let layers = [
+            Layer {
+                selected: &wide,
+                ramp: &field,
+            },
+            Layer {
+                selected: &selected,
+                ramp: &highlight,
+            },
+        ];
+        let pixels = shade(&all, &layers, &base);
         let blue = |p: [u8; 4]| i32::from(p[2]) - i32::from(p[0]);
 
         let cases = [
@@ -110,6 +137,14 @@ mod tests {
             (
                 "a partly selected cell stays closer to the base than a full one",
                 blue(pixels[4]) < blue(pixels[3]),
+            ),
+            (
+                "a cell in another layer gets that layer's colour",
+                pixels[5] == field.at(1.0),
+            ),
+            (
+                "the smaller set tints a cell over the larger one",
+                blue(pixels[6]) > blue(pixels[5]) + 20,
             ),
         ];
 
