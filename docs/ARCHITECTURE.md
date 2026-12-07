@@ -39,6 +39,8 @@ flowchart LR
     histogram --> frame
     dataset --> grid[Grid]
     selection --> grid
+    selection --> layers[Layers]
+    layers --> columns[Column list]
 ```
 
 1. [`fits::read_path`](../crates/core/src/fits/read.rs) reads the first binary
@@ -142,8 +144,8 @@ Rows are clipped to the area between the header and the scrollbars, so a click
 on the header or a scrollbar never reaches a row hidden behind it.
 
 The [column list](../crates/app/src/table/columns.rs) is a `uniform_list` of the
-statistics. With a selection, each column gets a second line with the statistics
-of the selected rows.
+statistics. Each column gets one more line per layer, with the statistics of
+that layer's rows and a swatch of its colour.
 
 ## Selecting rows
 
@@ -170,10 +172,37 @@ A click on a table row selects that row, and the selection extends or toggles
 from there. A click replaces a lasso or a range that is still being tested. It
 does not change the list of shown rows: with only the selected rows shown, the
 list changes on a lasso, a range, a restored or cleared selection, a sort or the
-checkbox, so the rows stay in place while the user picks among them. Every new
-selection bumps the generation, so both plots count and shade again, the
-histogram counts its selected rows, and the statistics of the selected rows
-start. Saved selections are shared masks held in the document.
+checkbox, so the rows stay in place while the user picks among them.
+
+## Layers
+
+[`selections.rs`](../crates/app/src/document/selections.rs) holds the saved
+selections. Each `Saved` keeps its name, the mask it was saved with, that mask
+under the active filter, a colour index and a visibility flag. A new saved
+selection takes the first colour no other one uses.
+
+`relayer` turns them into the document's `layers`: one `Layer` per visible saved
+selection, in the order saved, then the current selection. The current selection
+is left out when it is empty or when **Solo la selección** shows exactly it.
+Each layer holds a name, an `Ink` and its rows as a shared mask. `relayer` runs
+on every change to the selection, the saved selections or the filter. It bumps
+the generation, so both plots shade the selection again and the histogram counts
+it again, and it asks for the statistics of each layer. The plots and the
+histogram draw only the current selection; the layers reach the column list.
+
+[`summary.rs`](../crates/app/src/document/summary.rs) keeps those statistics,
+keyed by the mask's `Arc` pointer. A mask already summarised is not counted
+again, and an entry whose mask no layer uses is dropped. With **Solo la
+selección**, the shown rows are one more entry, and `shown_stats` reads it in
+place of the statistics of all rows. A pick inside the shown rows changes only
+the selection. The shown rows get a new mask only when the mode, the scoped
+selection or the filter changes, so a pick keeps their statistics.
+
+**Combinar** applies [`Selection`](../crates/core/src/select/selection.rs)'s
+`union`, `intersection`, `difference` or `complement` to the saved masks, not to
+their filtered views, and saves the result like any selection.
+[`workspace/selections.rs`](../crates/app/src/workspace/selections.rs) draws the
+saved list and the combine controls in the sidebar.
 
 ## Interface
 
@@ -367,7 +396,10 @@ flowchart LR
    All rows ignore the filter, the filtered rows are the rows that pass it, and
    the selected rows are the selection, which already lies inside the filter.
    The writer reads the document's table, whose calculated columns are real
-   columns after the file's columns.
+   columns after the file's columns. **Crear tabla** lists the same rows, copies
+   them with [`Table::take`](../crates/core/src/table/mod.rs) on a background
+   thread, and opens the copy as a new `Document` through `Loaded::new`, as a
+   loaded file does.
 3. For a plot, [`Sketch::new`](../crates/app/src/plot/figure.rs) takes, on the
    UI thread, the pane's title, its series or values, its view, its bin settings
    and the selection, all shared through `Arc`. `Sketch::draw` runs on the
@@ -417,7 +449,11 @@ the axis title.
 [`theme.rs`](../crates/app/src/theme.rs) holds the colours, the text sizes and
 the font. The colours are OKLCH steps: a cool neutral for surfaces, text and
 density, one blue for the selection and focus, an amber for warnings, and a red
-for errors. The font is IBM Plex Sans, bundled in the core crate's
+for errors. Saved selections take six hues at one lightness and chroma, chosen
+away from the blue of the current selection, so each reads on the grey density
+and none is taken for it. A saved selection is never told by its colour alone:
+its name sits beside its swatch in the sidebar and the statistics. The font is
+IBM Plex Sans, bundled in the core crate's
 [`assets/fonts`](../crates/core/assets/fonts) under its own licence, so the
 window and the exported images use the same files.
 [`text`](../crates/app/src/text/mod.rs) holds the Spanish interface text and

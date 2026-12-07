@@ -34,11 +34,13 @@ velocity. This follows the Hyades example in Mark Taylor's TOPCAT tutorial.
 4. The cluster is a clump near `pmra` 100, `pmdec` −28, apart from the field
    stars round (0, 0). Zoom in on it with the mouse wheel and draw a lasso round
    it. Save the selection as `hyades`.
-5. Under **Gráfico 1**, set **Eje Y** to `g_abs`. Its name marks it as a
+5. Type `campo` in the name field and press **Invertir** under **Combinar**.
+   Press Escape to clear the lasso.
+6. Under **Gráfico 1**, set **Eje Y** to `g_abs`. Its name marks it as a
    magnitude, so bright stars sit at the top.
-6. Set the histogram's **Columna** to `parallax` and read the **Selección** line
-   of `parallax` in the column statistics.
-7. Press **Expresiones**. Under **Columnas calculadas**, add three columns with
+7. Set the histogram's **Columna** to `parallax` and read the `hyades` and
+   `campo` lines of `parallax` in the column statistics.
+8. Press **Expresiones**. Under **Columnas calculadas**, add three columns with
    the **Unidad** `km/s`: `U`, `V` and `W`. Their **Expresión** is:
 
    ```text
@@ -47,20 +49,20 @@ velocity. This follows the Hyades example in Mark Taylor's TOPCAT tutorial.
 
    and the same with `uvw_v` and `uvw_w`.
 
-8. Read the **Selección** line of `U`, `V` and `W` in the column statistics.
+9. Read the `hyades` line of `U`, `V` and `W` in the column statistics.
 
 ## Result
 
 About 310 stars are selected. Their parallax has a mean near 20.9 mas and a
-median near 21.0 mas, so the cluster is about 48 pc away. In the
-colour-magnitude diagram the selection is a narrow main sequence, while the
-field stars spread round it.
+median near 21.0 mas, so the cluster is about 48 pc away. The 1582 field stars
+that pass the filter have a parallax standard deviation near 10.8 mas, four
+times the cluster's 2.7 mas.
 
-The selection's Galactic velocity relative to the Sun has medians near U = −42,
-V = −19 and W = −1 km/s. The means are near −40, −19 and −0.5 km/s, because the
-lasso also takes some field stars.
+The `hyades` selection's Galactic velocity relative to the Sun has medians near
+U = −42, V = −19 and W = −1 km/s. The means are near −40, −19 and −0.5 km/s,
+because the lasso also takes some field stars.
 
-The workflow test takes 68 actions and about 54 s. The query takes 17 s, 36 of
+The workflow test takes 71 actions and about 54 s. The query takes 17 s, 36 of
 the actions are wheel notches to reach the clump, and 13 add the three velocity
 columns.
 

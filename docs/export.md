@@ -1,8 +1,8 @@
 # Export
 
-**Exportar** saves the open table or its plots.
+**Exportar** saves the open table or its plots, or copies rows into a new table.
 
-![The export panel](images/export.png)
+![The export panel with Exportar tabla… and Crear tabla](images/export-panel.png)
 
 ## Tables
 
@@ -28,6 +28,18 @@ stars = Table.read("gaia-filtradas.ecsv")
 
 astropy picks the format from the `.ecsv` extension. For a file with another
 name, pass `format="ascii.ecsv"`.
+
+## A new table
+
+**Crear tabla** opens the chosen **Filas** as a new table in the sidebar,
+without a file. The rows keep the table's order. The calculated columns come
+along as plain columns with their values. The table is named after the open one
+and the rows, such as `gaia-1-filtradas`. A saved selection that is brought back
+and then copied gives its name, such as `gaia-1-comoving`, when the filter hides
+none of its rows. Otherwise the copy is `gaia-1-seleccion`.
+
+The new table works like an opened file: it can be filtered, plotted,
+crossmatched and exported.
 
 ## Plots
 

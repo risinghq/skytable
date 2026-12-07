@@ -29,14 +29,15 @@ libraries Linux needs.
 - [Linked plots](docs/plots.md): two density plots and a histogram that stay
   readable with hundreds of thousands of rows.
 - [Selections](docs/selections.md): a lasso in any plot selects the same stars
-  in every view and in the statistics.
+  in every view and in the statistics. Saved selections sit side by side in the
+  statistics, each in its own colour, and combine into new ones.
 - [Calculated columns and filters](docs/columns-and-filters.md): derive absolute
   magnitudes, Galactic coordinates or space velocities, or cut on quality and
   angular distance, without leaving the window.
 - [Crossmatch](docs/crossmatch.md): join two tables by sky position, by best
   match, all pairs, or the rows without a match.
 - [Export](docs/export.md): save the table, the filtered rows or a selection as
-  FITS or ECSV, and each plot as PNG.
+  FITS or ECSV, or open them as a new table, and each plot as PNG.
 
 | Proper motions and a selection                 | The local HR diagram                         | A crossmatch                                      |
 | ---------------------------------------------- | -------------------------------------------- | ------------------------------------------------- |

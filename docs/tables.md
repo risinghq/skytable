@@ -39,6 +39,8 @@ A missing value shows as a dash.
 
 The column list gives each column's unit, minimum, maximum, mean, median,
 standard deviation (**Desv. típ.**) and number of missing values (**Vacíos**).
-With a selection, a second line, **Selección**, gives the same figures for the
-selected rows. With a [filter](columns-and-filters.md), the figures cover the
-rows that pass.
+Below them, one line per shown [saved selection](selections.md) and one,
+**Selección**, for the current selection give the same figures for their rows,
+each marked with its colour. With a [filter](columns-and-filters.md), the
+figures cover the rows that pass. With **Solo la selección**, the first line
+describes the selected rows.

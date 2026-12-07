@@ -27,12 +27,11 @@ arcsec.
    Dividing by `cos(dec)` makes the shift 0.4 arcsec on the sky, not in right
    ascension.
 
-3. Press **Exportar**, choose **FITS**, press **Exportar tabla…** and save the
-   table as `gaia-1-copia.fits`. Open that file with **Abrir archivo…**.
+3. Press **Exportar** and **Crear tabla**. The copy opens as `gaia-1-copia`.
 4. Press **Cruce**. Set **Tabla A** to `gaia-1.fits` and **Tabla B** to
-   `gaia-1-copia.fits`. For table B, set the longitude to `ra_shift`: the panel
-   picks `ra` by default. Keep **Radio** at 1.0 and **Mejor coincidencia por
-   fila de A**, and press **Cruzar**.
+   `gaia-1-copia`. For table B, set the longitude to `ra_shift`: the panel picks
+   `ra` by default. Keep **Radio** at 1.0 and **Mejor coincidencia por fila de
+   A**, and press **Cruzar**.
 5. The result opens as `cruce-1`. Its `separation_b` column holds the distance
    of each pair in arcseconds.
 6. Press **Expresiones** and add two columns, both in `arcsec`:
@@ -59,5 +58,5 @@ The median of `separation_b` is 0.400 arcsec. The lasso holds 5766 of the 5822
 best matches: their `deltaRa` is 0.400 and their `deltaDec` 0.000 arcsec. In the
 other 56 rows, a neighbour's copy lies closer than the star's own.
 
-The workflow test takes 48 actions and about 18 s. The crossmatch itself runs in
+The workflow test takes 45 actions and about 27 s. The crossmatch itself runs in
 under 10 ms.
