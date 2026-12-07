@@ -1,8 +1,11 @@
-use gpui::{AppContext, AsyncWindowContext, WeakEntity};
-use skytable_archive::{Backoff, Cancel, Client, Error, Job, Phase, Query};
-use skytable_core::fits::ReadError;
+use std::sync::Arc;
 
-use crate::document::{self, Loaded};
+use gpui::{AppContext, AsyncWindowContext, WeakEntity};
+use skytable_archive::{Backoff, Cancel, Client, Error, Job, Phase, Progress, Query};
+use skytable_core::fits::{self, ReadError};
+use skytable_core::table::{Column, Table};
+
+use crate::document::Loaded;
 use crate::text;
 use crate::workspace::Workspace;
 
@@ -44,21 +47,27 @@ impl From<Error> for Failure {
     }
 }
 
+pub struct Request {
+    pub id: u64,
+    pub client: Client,
+    pub query: Query,
+    pub name: String,
+    pub cancel: Cancel,
+    pub progress: Progress,
+}
+
 pub async fn fetch(
     this: &WeakEntity<Workspace>,
-    id: u64,
-    client: Client,
-    query: Query,
-    name: String,
-    cancel: Cancel,
+    request: Request,
     cx: &mut AsyncWindowContext,
 ) -> Result<Fetched, Failure> {
-    let submitting = client.clone();
+    let (submitting, query) = (request.client.clone(), request.query.clone());
     let job = cx
         .background_spawn(async move { submitting.submit(&query) })
         .await?;
 
-    let fetched = follow(this, id, &client, &job, name, &cancel, cx).await;
+    let client = request.client.clone();
+    let fetched = follow(this, request, &job, cx).await;
 
     cx.background_spawn(async move { client.delete(&job) })
         .detach();
@@ -68,25 +77,22 @@ pub async fn fetch(
 
 async fn follow(
     this: &WeakEntity<Workspace>,
-    id: u64,
-    client: &Client,
+    request: Request,
     job: &Job,
-    name: String,
-    cancel: &Cancel,
     cx: &mut AsyncWindowContext,
 ) -> Result<Fetched, Failure> {
     let mut backoff = Backoff::default();
 
     loop {
-        if cancel.is_cancelled() {
+        if request.cancel.is_cancelled() {
             return Err(Failure::Cancelled);
         }
 
-        let (polling, polled) = (client.clone(), job.clone());
+        let (polling, polled) = (request.client.clone(), job.clone());
         let phase = cx
             .background_spawn(async move { polling.poll(&polled) })
             .await?;
-        show(this, id, Step::Waiting(phase), cx)?;
+        show(this, request.id, Step::Waiting(phase), cx)?;
 
         if phase == Phase::Completed {
             break;
@@ -95,26 +101,66 @@ async fn follow(
         cx.background_executor().timer(backoff.pause()).await;
     }
 
-    show(this, id, Step::Downloading, cx)?;
+    show(this, request.id, Step::Downloading, cx)?;
 
-    let (client, job, cancel) = (client.clone(), job.clone(), cancel.clone());
-    cx.background_spawn(async move { download(&client, &job, name, &cancel) })
+    let job = job.clone();
+    cx.background_spawn(async move { download(&request, &job) })
         .await
 }
 
-fn download(client: &Client, job: &Job, name: String, cancel: &Cancel) -> Result<Fetched, Failure> {
-    let folder = tempfile::tempdir().map_err(Error::Io)?;
-    let path = folder.path().join(&name);
+fn download(request: &Request, job: &Job) -> Result<Fetched, Failure> {
+    let Request {
+        client,
+        name,
+        cancel,
+        progress,
+        ..
+    } = request;
 
-    let fetched = client.download(job, &path, cancel)?;
-    let loaded =
-        document::load(&path, fetched.truncated).map_err(|error| Failure::Read { name, error })?;
+    let folder = tempfile::tempdir().map_err(Error::Io)?;
+    let path = folder.path().join(name);
+
+    let fetched = client.download(job, &path, cancel, progress)?;
+    let document = fits::read_path(&path).map_err(|error| Failure::Read {
+        name: name.clone(),
+        error,
+    })?;
+
+    let loaded = Loaded::new(
+        name.clone(),
+        name_magnitudes(document.table),
+        fetched.truncated || document.truncated,
+    );
 
     Ok(Fetched {
         loaded,
         limit: job.limit(),
         truncated: fetched.truncated,
     })
+}
+
+fn name_magnitudes(table: Table) -> Table {
+    let rows = table.rows();
+    let columns = table.columns().to_vec();
+    drop(table);
+
+    let columns = columns
+        .into_iter()
+        .map(Arc::unwrap_or_clone)
+        .map(|mut column| {
+            if column.unit.is_none() && is_magnitude_name(&column) {
+                column.unit = Some("mag".into());
+            }
+            column
+        })
+        .collect();
+
+    Table::new(rows, columns).expect("each column keeps its length")
+}
+
+fn is_magnitude_name(column: &Column) -> bool {
+    let name = column.name.to_ascii_lowercase();
+    name.ends_with("_abs") || name.ends_with("_mag")
 }
 
 fn show(

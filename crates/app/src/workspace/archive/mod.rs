@@ -1,29 +1,28 @@
+pub(super) mod cone;
+mod form;
 pub(super) mod query;
 mod render;
 
 pub use render::render;
 
+use std::time::{Duration, Instant};
+
 use gpui::{AppContext, Context, Entity, Focusable, Subscription, Window};
-use skytable_archive::{Cancel, Client, Query};
+use skytable_archive::{Cancel, Client, GAIA_ROW_CAP, Progress, Query};
 
 use super::Workspace;
 use crate::document::Document;
 use crate::text;
 use crate::widgets::{Submit, TextInput};
-use query::{Failure, Fetched, Step};
+use form::ConeForm;
+use query::{Failure, Fetched, Request, Step};
 
-const DEFAULT_LIMIT: u64 = 2000;
 const ADQL_ROWS: usize = 8;
-
-const EXAMPLE: &str = "SELECT source_id, ra, dec, parallax, pmra, pmdec, phot_g_mean_mag, bp_rp
-FROM gaiadr3.gaia_source
-WHERE 1 = CONTAINS(
-    POINT('ICRS', ra, dec),
-    CIRCLE('ICRS', 56.75, 24.1167, 0.5))
-  AND phot_g_mean_mag < 15";
+const TICK: Duration = Duration::from_secs(1);
 
 pub struct Archive {
     client: Client,
+    pub(super) cone: ConeForm,
     pub(super) adql: Entity<TextInput>,
     pub(super) limit: Entity<TextInput>,
     pub(super) adql_error: Option<String>,
@@ -36,7 +35,20 @@ pub struct Archive {
 pub(super) struct Running {
     id: u64,
     pub(super) step: Step,
+    started: Instant,
+    progress: Progress,
     cancel: Cancel,
+}
+
+impl Running {
+    pub(super) fn detail(&self, now: Instant) -> String {
+        let received = match self.step {
+            Step::Downloading => self.progress.received(),
+            Step::Sending | Step::Waiting(_) => None,
+        };
+
+        text::elapsed(now.saturating_duration_since(self.started), received)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -56,6 +68,7 @@ impl Archive {
         window: &Window,
         cx: &mut Context<Workspace>,
     ) -> (Self, Vec<Subscription>) {
+        let cone = ConeForm::new(cx);
         let adql = cx.new(|cx| {
             TextInput::new(text::ADQL, cx)
                 .labelled()
@@ -63,11 +76,11 @@ impl Archive {
         });
         let limit = cx.new(|cx| {
             let mut input = TextInput::new(text::LIMIT, cx).labelled();
-            input.set_text(&DEFAULT_LIMIT.to_string(), cx);
+            input.set_text(&Query::DEFAULT_LIMIT.to_string(), cx);
             input
         });
 
-        let subscriptions = [&adql, &limit]
+        let mut subscriptions: Vec<Subscription> = [&adql, &limit]
             .map(|input| {
                 cx.subscribe_in(
                     input,
@@ -79,8 +92,26 @@ impl Archive {
             })
             .into();
 
+        subscriptions.push(cx.subscribe_in(
+            &cone.name,
+            window,
+            |this: &mut Workspace, _, _: &Submit, window, cx| {
+                this.find_cluster(window, cx);
+            },
+        ));
+        subscriptions.extend(cone.coordinates().map(|input| {
+            cx.subscribe_in(
+                input,
+                window,
+                |this: &mut Workspace, _, _: &Submit, window, cx| {
+                    this.write_cone(window, cx);
+                },
+            )
+        }));
+
         let archive = Self {
             client,
+            cone,
             adql,
             limit,
             adql_error: None,
@@ -98,7 +129,7 @@ impl Archive {
         let limit = parse_limit(self.limit.read(cx).text());
 
         self.adql_error = adql.is_empty().then(|| text::NO_ADQL.to_string());
-        self.limit_error = limit.is_none().then(|| text::BAD_LIMIT.to_string());
+        self.limit_error = limit.is_none().then(text::bad_limit);
 
         for (input, error) in [
             (&self.adql, &self.adql_error),
@@ -120,10 +151,25 @@ impl Workspace {
         focus.focus(window, cx);
     }
 
-    fn use_example(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn find_cluster(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.archive.cone.resolve(cx).is_none() {
+            cx.notify();
+            return;
+        }
+
+        self.write_cone(window, cx);
+    }
+
+    fn write_cone(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+
+        let Some(cone) = self.archive.cone.cone(cx) else {
+            return;
+        };
+
         self.archive
             .adql
-            .update(cx, |input, cx| input.set_text(EXAMPLE, cx));
+            .update(cx, |input, cx| input.set_text(&cone.adql(), cx));
         self.focus_query(window, cx);
     }
 
@@ -143,22 +189,49 @@ impl Workspace {
         archive.runs += 1;
         let id = archive.runs;
         let cancel = Cancel::new();
+        let progress = Progress::new();
         archive.running = Some(Running {
             id,
             step: Step::Sending,
+            started: cx.background_executor().now(),
+            progress: progress.clone(),
             cancel: cancel.clone(),
         });
 
-        let client = archive.client.clone();
-        let name = format!("gaia-{id}.fits");
+        let request = Request {
+            id,
+            client: archive.client.clone(),
+            query,
+            name: format!("gaia-{id}.fits"),
+            cancel,
+            progress,
+        };
 
         cx.spawn_in(window, async move |this, cx| {
-            let fetched = query::fetch(&this, id, client, query, name, cancel, cx).await;
+            let fetched = query::fetch(&this, request, cx).await;
 
             this.update_in(cx, |this, window, cx| {
                 this.finish_query(id, fetched, window, cx);
             })
             .ok();
+        })
+        .detach();
+
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(TICK).await;
+
+                let running = this.update(cx, |this, cx| {
+                    let running = this.archive.running.as_ref().is_some_and(|r| r.id == id);
+                    if running {
+                        cx.notify();
+                    }
+                    running
+                });
+                if !matches!(running, Ok(true)) {
+                    break;
+                }
+            }
         })
         .detach();
     }
@@ -235,5 +308,8 @@ fn parse_limit(typed: &str) -> Option<u64> {
         .filter(|&c| !c.is_whitespace() && c != '.')
         .collect();
 
-    digits.parse().ok().filter(|&limit| limit > 0)
+    digits
+        .parse()
+        .ok()
+        .filter(|limit| (1..=GAIA_ROW_CAP).contains(limit))
 }

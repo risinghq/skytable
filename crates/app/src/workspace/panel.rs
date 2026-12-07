@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, FontWeight, InteractiveElement, IntoElement, ParentElement, Role, SharedString,
-    StatefulInteractiveElement, Styled, div, px,
+    AnyElement, Div, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
+    SharedString, Stateful, StatefulInteractiveElement, Styled, div, px,
 };
 
 use super::SETTINGS_WIDTH;
@@ -11,7 +11,7 @@ pub fn panel(
     title: &'static str,
     close: impl IntoElement,
     sections: Vec<AnyElement>,
-) -> impl IntoElement {
+) -> Stateful<Div> {
     div()
         .id(id)
         .debug_selector(move || format!("{id}-panel"))
@@ -81,11 +81,11 @@ pub fn label(content: &'static str) -> impl IntoElement {
         .child(content)
 }
 
-pub fn hint(content: &'static str) -> impl IntoElement {
+pub fn hint(content: impl Into<SharedString>) -> impl IntoElement {
     div()
         .text_size(theme::TEXT_SMALL)
         .text_color(theme::neutral(11))
-        .child(content)
+        .child(content.into())
 }
 
 pub fn error(id: &'static str, message: Option<&String>) -> Option<impl IntoElement> {

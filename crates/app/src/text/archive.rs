@@ -1,4 +1,6 @@
-use skytable_archive::{Error, Phase};
+use std::time::Duration;
+
+use skytable_archive::{Error, GAIA_ROW_CAP, Phase, Received};
 
 use super::{count, rows};
 
@@ -13,21 +15,73 @@ pub const ADQL_HINT: &str = if cfg!(target_os = "macos") {
 } else {
     "Se ejecuta en el archivo de Gaia de la ESA. Ctrl+Intro también la ejecuta."
 };
-pub const EXAMPLE: &str = "Usar el ejemplo de las Pléyades";
-pub const EXAMPLE_HINT: &str =
-    "Estrellas de Gaia DR3 más brillantes que G = 15 a menos de 0,5° del centro de las Pléyades.";
 pub const LIMIT: &str = "Límite de filas";
-pub const LIMIT_HINT: &str = "El archivo no devuelve más filas que este número.";
 pub const RUN_QUERY: &str = "Ejecutar consulta";
 pub const CANCEL_QUERY: &str = "Cancelar";
 
-pub const NO_ADQL: &str = "Escriba una consulta ADQL o use el ejemplo.";
-pub const BAD_LIMIT: &str = "Escriba un número entero mayor que cero, como 2000.";
+pub const CONE: &str = "Cono";
+pub const CONE_HINT: &str = "Este formulario escribe en la consulta ADQL una búsqueda de Gaia DR3 en un cono, con las columnas de los gráficos. Puede editarla antes de ejecutarla.";
+pub const CLUSTER: &str = "Cúmulo";
+pub const FIND_CLUSTER: &str = "Buscar";
+pub const CONE_RA: &str = "ra (°)";
+pub const CONE_DEC: &str = "dec (°)";
+pub const CONE_RADIUS: &str = "Radio (°)";
+pub const CONE_PARALLAX: &str = "Paralaje mínima (mas)";
+pub const CONE_RUWE: &str = "RUWE máximo";
+pub const CONE_CUTS_HINT: &str = "Opcionales. Déjelos vacíos para no filtrar.";
+pub const WRITE_CONE: &str = "Escribir la consulta";
+
+pub const NO_ADQL: &str = "Escriba una consulta ADQL o rellene el cono.";
+pub const NO_CLUSTER: &str = "Escriba el nombre de un cúmulo.";
+pub const CHECK_FIELD: &str = "Revise este campo.";
+pub const BAD_RA: &str = "Escriba ra en grados, de 0 a 360.";
+pub const BAD_DEC: &str = "Escriba dec en grados, de −90 a 90.";
+pub const BAD_CONE_RADIUS: &str = "Escriba un radio en grados mayor que 0 y no mayor que 180.";
+pub const BAD_PARALLAX: &str = "Escriba la paralaje mínima en mas, como 1,5, o déjela vacía.";
+pub const BAD_RUWE: &str = "Escriba un RUWE máximo mayor que 0, como 1,4, o déjelo vacío.";
 
 pub const SENDING: &str = "Enviando la consulta…";
 pub const DOWNLOADING: &str = "Descargando el resultado…";
 pub const CANCELLED: &str = "Consulta cancelada.";
 pub const LIMIT_REACHED_TITLE: &str = "Resultado truncado";
+
+pub fn cluster_hint(names: &[&str]) -> String {
+    format!(
+        "Buscar rellena el centro y el radio. Se conocen {}.",
+        names.join(", ")
+    )
+}
+
+pub fn unknown_cluster(name: &str) -> String {
+    format!("No se conoce «{name}». Escriba ra, dec y el radio.")
+}
+
+pub fn limit_hint() -> String {
+    format!(
+        "El archivo no devuelve más filas que este número. Además, el archivo de Gaia corta cada consulta anónima en {} filas.",
+        count(usize::try_from(GAIA_ROW_CAP).unwrap_or(usize::MAX))
+    )
+}
+
+pub fn bad_limit() -> String {
+    format!(
+        "Escriba un número entero de 1 a {}.",
+        count(usize::try_from(GAIA_ROW_CAP).unwrap_or(usize::MAX))
+    )
+}
+
+pub fn elapsed(elapsed: Duration, received: Option<Received>) -> String {
+    let seconds = format!("{} s", elapsed.as_secs());
+
+    match received {
+        Some(Received { rows: done, total }) => format!(
+            "{seconds} · {} de {} recibidas",
+            count(usize::try_from(done).unwrap_or(usize::MAX)),
+            rows(usize::try_from(total).unwrap_or(usize::MAX))
+        ),
+        None => seconds,
+    }
+}
 
 pub fn phase(phase: Phase) -> &'static str {
     match phase {

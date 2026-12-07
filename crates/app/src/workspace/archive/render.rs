@@ -1,16 +1,18 @@
 use gpui::{
-    AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
+    AnyElement, Context, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement, Role,
     StatefulInteractiveElement, Styled, div, px,
 };
 
+use super::cone::{CLUSTERS, Cluster};
 use super::query::Step;
 use super::{Archive, Outcome};
-use crate::widgets::{button, icon_button, primary_button};
-use crate::workspace::panel::{error, field, hint, label, panel};
+use crate::widgets::{TextInput, button, icon_button, primary_button};
+use crate::workspace::panel::{error, field, hint, label, panel, section_heading};
 use crate::workspace::{Side, Workspace};
 use crate::{text, theme};
 
 const LIMIT_WIDTH: f32 = 120.0;
+const OUTCOME_HEIGHT: f32 = 160.0;
 
 pub fn render(workspace: &Workspace, cx: &Context<Workspace>) -> impl IntoElement {
     let archive = &workspace.archive;
@@ -22,38 +24,95 @@ pub fn render(workspace: &Workspace, cx: &Context<Workspace>) -> impl IntoElemen
     ));
 
     let sections = vec![
-        adql_section(archive, cx),
+        cone_section(archive, cx),
+        adql_section(archive),
         limit_section(archive),
-        run_section(archive, cx),
     ];
 
-    panel("archive", text::ARCHIVE_TITLE, close, sections)
+    panel("archive", text::ARCHIVE_TITLE, close, sections).child(run_section(archive, cx))
 }
 
-fn adql_section(archive: &Archive, cx: &Context<Workspace>) -> AnyElement {
-    let example = button("query-example", text::EXAMPLE)
-        .debug_selector(|| "query-example".into())
-        .on_click(cx.listener(|this, _, window, cx| this.use_example(window, cx)));
+fn cone_section(archive: &Archive, cx: &Context<Workspace>) -> AnyElement {
+    let cone = &archive.cone;
+    let names: Vec<&str> = CLUSTERS.iter().map(Cluster::name).collect();
+
+    let input = |label_text: &'static str, selector: &'static str, input: &Entity<TextInput>| {
+        field().flex_1().min_w_0().child(label(label_text)).child(
+            div()
+                .debug_selector(move || selector.into())
+                .child(input.clone()),
+        )
+    };
+
+    let find = button("find-cluster", text::FIND_CLUSTER)
+        .debug_selector(|| "find-cluster".into())
+        .on_click(cx.listener(|this, _, window, cx| this.find_cluster(window, cx)));
+    let write = button("write-cone", text::WRITE_CONE)
+        .debug_selector(|| "write-cone".into())
+        .on_click(cx.listener(|this, _, window, cx| this.write_cone(window, cx)));
+    let errors = (!cone.errors.is_empty()).then(|| cone.errors.join(" "));
 
     div()
         .flex()
         .flex_col()
-        .gap(px(8.0))
+        .gap(px(12.0))
+        .child(section_heading("archive-cone", text::CONE))
+        .child(hint(text::CONE_HINT))
         .child(
             field()
-                .child(label(text::ADQL))
-                .child(hint(text::ADQL_HINT))
-                .children(error("adql-error", archive.adql_error.as_ref()))
+                .child(label(text::CLUSTER))
+                .child(hint(text::cluster_hint(&names)))
                 .child(
                     div()
-                        .debug_selector(|| "adql-input".into())
-                        .child(archive.adql.clone()),
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .debug_selector(|| "cluster-input".into())
+                                .child(cone.name.clone()),
+                        )
+                        .child(find),
                 ),
         )
         .child(
-            field()
-                .child(div().flex().child(example))
-                .child(hint(text::EXAMPLE_HINT)),
+            div()
+                .flex()
+                .gap(px(8.0))
+                .child(input(text::CONE_RA, "cone-ra", &cone.ra))
+                .child(input(text::CONE_DEC, "cone-dec", &cone.dec))
+                .child(input(text::CONE_RADIUS, "cone-radius", &cone.radius)),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .child(input(text::CONE_PARALLAX, "cone-parallax", &cone.parallax))
+                        .child(input(text::CONE_RUWE, "cone-ruwe", &cone.ruwe)),
+                )
+                .child(hint(text::CONE_CUTS_HINT)),
+        )
+        .children(error("cone-error", errors.as_ref()))
+        .child(div().flex().child(write))
+        .into_any_element()
+}
+
+fn adql_section(archive: &Archive) -> AnyElement {
+    field()
+        .child(label(text::ADQL))
+        .child(hint(text::ADQL_HINT))
+        .children(error("adql-error", archive.adql_error.as_ref()))
+        .child(
+            div()
+                .debug_selector(|| "adql-input".into())
+                .child(archive.adql.clone()),
         )
         .into_any_element()
 }
@@ -61,7 +120,7 @@ fn adql_section(archive: &Archive, cx: &Context<Workspace>) -> AnyElement {
 fn limit_section(archive: &Archive) -> AnyElement {
     field()
         .child(label(text::LIMIT))
-        .child(hint(text::LIMIT_HINT))
+        .child(hint(text::limit_hint()))
         .children(error("limit-error", archive.limit_error.as_ref()))
         .child(
             div()
@@ -82,21 +141,49 @@ fn run_section(archive: &Archive, cx: &Context<Workspace>) -> AnyElement {
             .on_click(cx.listener(|this, _, window, cx| this.run_query(window, cx))),
     };
 
+    let now = cx.background_executor().now();
     let progress = archive.running.as_ref().map(|running| {
-        status(match running.step {
+        let phase = match running.step {
             Step::Sending => text::SENDING,
             Step::Waiting(phase) => text::phase(phase),
             Step::Downloading => text::DOWNLOADING,
-        })
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(status(phase))
+            .child(
+                div()
+                    .debug_selector(|| "query-progress".into())
+                    .text_color(theme::neutral(11))
+                    .child(running.detail(now)),
+            )
     });
 
     div()
         .flex()
         .flex_col()
+        .flex_none()
         .gap(px(12.0))
+        .p(px(16.0))
+        .border_t_1()
+        .border_color(theme::neutral(4))
         .child(div().flex().child(action))
         .children(progress)
-        .children(archive.outcome.as_ref().and_then(outcome))
+        .children(archive.outcome.as_ref().and_then(outcome).map(scrolled))
+        .into_any_element()
+}
+
+fn scrolled(outcome: AnyElement) -> AnyElement {
+    div()
+        .id("query-outcome")
+        .debug_selector(|| "query-outcome".into())
+        .max_h(px(OUTCOME_HEIGHT))
+        .min_h_0()
+        .overflow_y_scroll()
+        .child(outcome)
         .into_any_element()
 }
 
