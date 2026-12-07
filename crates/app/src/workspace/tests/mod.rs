@@ -1,5 +1,6 @@
 mod archive;
 mod crossmatch;
+mod workflows;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -491,6 +492,63 @@ fn the_same_column_picked_twice_is_plotted(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_chosen_column_sets_the_direction_of_its_axis(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let doc = document(&mut opened);
+
+    let cases = [
+        ("parallax replaces ra on x", 1, Which::X, "parallax", false),
+        ("ra on x grows leftward", 1, Which::X, "ra", true),
+        (
+            "parallax replaces the magnitude on y",
+            0,
+            Which::Y,
+            "parallax",
+            false,
+        ),
+        (
+            "a magnitude on y grows downward",
+            0,
+            Which::Y,
+            "phot_g_mean_mag",
+            true,
+        ),
+        (
+            "a magnitude on x grows rightward",
+            0,
+            Which::X,
+            "phot_g_mean_mag",
+            false,
+        ),
+    ];
+
+    for (name, plot, which, column_name, want) in cases {
+        let index = column(&mut opened, column_name);
+        doc.update(&mut opened.cx, |document, cx| {
+            document.set_column(plot, which, index, cx);
+        });
+        settle(&mut opened.cx);
+
+        let inverted = doc.read_with(&opened.cx, |document, _| {
+            let axes = document.plots[plot].axes;
+            match which {
+                Which::X => axes.x.inverted,
+                Which::Y => axes.y.inverted,
+            }
+        });
+        assert_eq!(inverted, want, "{name}");
+    }
+
+    let ra = column(&mut opened, "ra");
+    doc.update(&mut opened.cx, |document, cx| {
+        document.invert(1, Which::X, cx);
+        document.set_column(1, Which::X, ra, cx);
+    });
+    let kept = doc.read_with(&opened.cx, |document, _| document.plots[1].axes.x.inverted);
+    assert!(!kept, "picking the plotted column again keeps the flip");
+}
+
+#[gpui::test]
 fn the_keyboard_chooses_an_axis_column(cx: &mut TestAppContext) {
     let mut opened = open(cx);
     let doc = document(&mut opened);
@@ -526,6 +584,41 @@ fn the_keyboard_chooses_an_axis_column(cx: &mut TestAppContext) {
             "focus returns to the field"
         );
     });
+}
+
+#[gpui::test]
+fn a_list_opened_at_the_foot_of_the_window_stays_inside_it(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    let settings = bounds(&mut opened, "plot-settings");
+    click(&mut opened, settings.center(), Modifiers::none());
+
+    let field = bounds(&mut opened, "menu-field-4");
+    let width = opened.cx.update(|window, _| window.viewport_size().width);
+    let window = Bounds::new(
+        point(px(0.0), px(0.0)),
+        gpui::size(width, field.bottom() + px(40.0)),
+    );
+    opened.cx.simulate_resize(window.size);
+    settle(&mut opened.cx);
+    click(&mut opened, field.center(), Modifiers::none());
+
+    let names: Vec<String> = document(&mut opened).read_with(&opened.cx, |document, _| {
+        document
+            .data
+            .table
+            .columns()
+            .iter()
+            .map(|column| column.name.clone())
+            .collect()
+    });
+    for name in names {
+        let selector: &'static str = format!("menu-option-{name}").leak();
+        let option = bounds(&mut opened, selector);
+        assert!(
+            option.top() >= window.top() && option.bottom() <= window.bottom(),
+            "the option {name} {option:?} is inside the window {window:?}"
+        );
+    }
 }
 
 #[gpui::test]
