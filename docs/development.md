@@ -49,7 +49,9 @@ prints the archive's message and exits with status 1.
 
 The window runs the same queries under **Archivo**. Its Pleiades example returns
 411 rows from Gaia DR3, under the default limit. The tests, the archive crate's
-and the panel's, run against a local fake archive and need no network.
+and the panel's, run against a local fake archive and need no network. The
+[workflow](workflows/README.md) tests query the real archive, so `cargo test`
+skips them unless you pass `--ignored`.
 
 ## Timing
 

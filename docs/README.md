@@ -1,0 +1,21 @@
+# skytable manual
+
+- [Installation](installation.md)
+- Usage
+  - [Tables](tables.md)
+  - [The Gaia archive](archive.md)
+  - [Plots and the histogram](plots.md)
+  - [Selections](selections.md)
+  - [Calculated columns and filters](columns-and-filters.md)
+  - [Expressions](expressions.md)
+  - [Crossmatch](crossmatch.md)
+  - [Export](export.md)
+- [Workflows](workflows/README.md)
+  - [The distance of M4](workflows/m4.md)
+  - [The Hyades in proper motion](workflows/hyades.md)
+  - [Crossmatch a shifted copy](workflows/crossmatch.md)
+  - [The parallax of sigma Orionis](workflows/sigma-orionis.md)
+  - [The local HR diagram](workflows/hr-diagram.md)
+- [Comparison with TOPCAT](comparison.md)
+- [Development](development.md)
+- [Architecture](ARCHITECTURE.md)
