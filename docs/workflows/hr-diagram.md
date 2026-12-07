@@ -16,8 +16,8 @@ the "HR diagram" example of Mark Taylor's TOPCAT tutorial.
      AND phot_bp_mean_flux_over_error > 10 AND phot_rp_mean_flux_over_error > 10
    ```
 
-   The archive takes about a minute. The panel says **Enviando la consulta…**
-   until the download starts.
+   The archive takes about a minute. The panel shows the job's phase and the
+   seconds since the query was sent, then counts the rows as they download.
 
 2. Press **Expresiones** and add a column `g_abs` with **Unidad** `mag`:
 

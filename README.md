@@ -18,14 +18,14 @@ cargo build --release -p skytable
 target/release/skytable
 ```
 
-Press **Archivo**, then **Usar el ejemplo de las Pléyades** and **Ejecutar
-consulta**. [Installation](docs/installation.md) lists the system libraries
-Linux needs.
+Press **Archivo**, type `M4` under **Cúmulo**, then press **Buscar** and
+**Ejecutar consulta**. [Installation](docs/installation.md) lists the system
+libraries Linux needs.
 
 ## Features
 
-- [Gaia archive](docs/archive.md): run ADQL on Gaia DR3 from the window, and the
-  result opens as a table.
+- [Gaia archive](docs/archive.md): search a cone round a cluster or run ADQL on
+  Gaia DR3 from the window, and the result opens as a table.
 - [Linked plots](docs/plots.md): two density plots and a histogram that stay
   readable with hundreds of thousands of rows.
 - [Selections](docs/selections.md): a lasso in any plot selects the same stars

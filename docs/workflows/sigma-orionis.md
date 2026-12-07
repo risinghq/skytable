@@ -9,8 +9,7 @@ the cluster's known members.
 
 ## Steps
 
-1. Press **Archivo**, set **Límite de filas** to `100000`, and run this query of
-   the 30 arcmin round sigma Ori:
+1. Press **Archivo** and run this query of the 30 arcmin round sigma Ori:
 
    ```sql
    SELECT source_id, ra, dec, parallax, parallax_error, pmra, pmdec, phot_g_mean_mag, bp_rp

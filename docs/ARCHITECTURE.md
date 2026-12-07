@@ -460,7 +460,13 @@ step is also public:
 3. `download` streams `results/result` in 64 KiB blocks into a temporary file in
    the target's directory. It reads the row count from the first binary table
    header with `fitsrs`, then renames the file onto the target path
-   ([`result/save.rs`](../crates/archive/src/result/save.rs)).
+   ([`result/save.rs`](../crates/archive/src/result/save.rs)). The job's UWS
+   document gives the result's size in bytes but no row count. So while the
+   blocks arrive, `download` parses the header from the first bytes, up to 4
+   MiB, and writes the rows received and the total to the caller's
+   [`Progress`](../crates/archive/src/result/progress.rs). A row counts as
+   received once all its bytes have arrived
+   ([`result/rows.rs`](../crates/archive/src/result/rows.rs)).
 4. `run` deletes the job on the archive before it returns, whatever the outcome.
    `abort` sets the phase to `ABORT` and keeps the job.
 
@@ -587,23 +593,34 @@ flowchart LR
     timer --> poll
     poll -->|COMPLETED| download[Client::download]
     download --> folder[temporary folder]
-    folder --> load[document::load]
-    load --> document[Document]
+    folder --> read[fits::read_path]
+    read --> units[name_magnitudes]
+    units --> loaded[Loaded::new]
+    loaded --> document[Document]
     document --> sidebar[Sidebar]
 ```
 
 1. The [panel](../crates/app/src/workspace/archive/mod.rs) checks its two fields
    when the query is run: the ADQL text must not be empty, and the row limit
-   must be a whole number above zero. A field that fails shows its error above
-   its input, and nothing is sent.
+   must be a whole number from 1 to `GAIA_ROW_CAP`, the 3 000 000 rows at which
+   the archive stops an anonymous query. Above that cap a result would be cut
+   off with no sign, because the truncation check compares the rows with the
+   limit. A field that fails shows its error above its input, and nothing is
+   sent.
 2. [`query::fetch`](../crates/app/src/workspace/archive/query.rs) runs on the UI
    thread as an async task. Each request runs on the background executor, and
    the pause between two reads of the phase is an executor timer, so a test can
-   advance it. After each read the panel shows the phase.
-3. The result downloads into a temporary folder and loads through
-   `document::load`, the same path as a file. It is passed `truncated` from the
-   client's `Fetched`, because the archive's FITS result has no `QUERY_STATUS`.
-   The folder is removed once the table is in memory.
+   advance it. After each read the panel shows the phase. A second task wakes
+   the panel every second while the query runs. The panel then shows the seconds
+   since the start, read from the executor's clock, and during the download the
+   rows in the query's `Progress`.
+3. The result downloads into a temporary folder and is read by the same FITS
+   reader as a file. `name_magnitudes` then gives the unit `mag` to each
+   unitless column whose name ends in `_abs` or `_mag`, because a column the
+   query computes carries no unit. It takes each column out of its `Arc`, so no
+   data is copied. `Loaded::new` is passed `truncated` from the client's
+   `Fetched`, because the archive's FITS result has no `QUERY_STATUS`. The
+   folder is removed once the table is in memory.
 4. Once the archive has accepted a job, the panel deletes it whether the query
    succeeded, failed or was cancelled. The delete runs on the background
    executor, and its outcome is ignored.
@@ -616,6 +633,13 @@ its next check: before a phase read, or inside the download.
 Spanish. A `Query` error shows the archive's own message. The query and the row
 limit are the text of the panel's two inputs, which live in the workspace and
 are not saved, so they last until the app closes.
+
+The cone form ([`form.rs`](../crates/app/src/workspace/archive/form.rs)) only
+writes text into the ADQL input.
+[`cone.rs`](../crates/app/src/workspace/archive/cone.rs) holds the pure part:
+the `Cone` that becomes ADQL, the built-in clusters, and the parsing of a typed
+number. Each cluster's radius keeps its cone under the default limit of 100 000
+rows of Gaia DR3.
 
 ## The crossmatch panel
 

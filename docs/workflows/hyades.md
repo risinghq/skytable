@@ -8,8 +8,7 @@ velocity. This follows the Hyades example in Mark Taylor's TOPCAT tutorial.
 
 ## Steps
 
-1. Press **Archivo**, paste this query, set **Límite de filas** to `100000` and
-   press **Ejecutar consulta**:
+1. Press **Archivo**, paste this query and press **Ejecutar consulta**:
 
    ```sql
    SELECT ra, dec, pmra, pmdec, parallax, radial_velocity, bp_rp,
@@ -35,8 +34,8 @@ velocity. This follows the Hyades example in Mark Taylor's TOPCAT tutorial.
 4. The cluster is a clump near `pmra` 100, `pmdec` −28, apart from the field
    stars round (0, 0). Zoom in on it with the mouse wheel and draw a lasso round
    it. Save the selection as `hyades`.
-5. Under **Gráfico 1**, set **Eje Y** to `g_abs`. A column computed in the query
-   has no unit, so tick **Invertir el eje y** to put bright stars at the top.
+5. Under **Gráfico 1**, set **Eje Y** to `g_abs`. Its name marks it as a
+   magnitude, so bright stars sit at the top.
 6. Set the histogram's **Columna** to `parallax` and read the **Selección** line
    of `parallax` in the column statistics.
 7. Press **Expresiones**. Under **Columnas calculadas**, add three columns with

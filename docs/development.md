@@ -44,14 +44,13 @@ saved 300 rows to gaia-300.fits, truncated: false
 skytable reads 300 rows: source_id, ra, dec, phot_g_mean_mag, bp_rp
 ```
 
-A third argument sets the row limit, which is 2000 by default. A rejected query
-prints the archive's message and exits with status 1.
+A third argument sets the row limit, which is 100 000 by default. A rejected
+query prints the archive's message and exits with status 1.
 
-The window runs the same queries under **Archivo**. Its Pleiades example returns
-411 rows from Gaia DR3, under the default limit. The tests, the archive crate's
-and the panel's, run against a local fake archive and need no network. The
-[workflow](workflows/README.md) tests query the real archive, so `cargo test`
-skips them unless you pass `--ignored`.
+The window runs the same queries under **Archivo**. The tests, the archive
+crate's and the panel's, run against a local fake archive and need no network.
+The [workflow](workflows/README.md) tests query the real archive, so
+`cargo test` skips them unless you pass `--ignored`.
 
 ## Timing
 
