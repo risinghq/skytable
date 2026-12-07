@@ -2,7 +2,7 @@ use std::net::TcpListener;
 use std::path::Path;
 
 use skytable_archive::fake::{self, Archive};
-use skytable_archive::{Cancel, Client, Error, Fetched, Phase, Query};
+use skytable_archive::{Cancel, Client, Error, Fetched, Phase, Progress, Query, Received};
 use skytable_core::fits;
 
 const ADQL: &str = "SELECT TOP 5 source_id, ra, dec, phot_g_mean_mag, bp_rp, parallax \
@@ -272,10 +272,72 @@ fn run_saves_the_result_or_reports_why_not() {
         let directory = tempfile::tempdir().expect("a temporary directory");
         let path = directory.path().join("result.fits");
         let query = Query::new(ADQL, case.limit);
-        let outcome = archive.client().run(&query, &path, &Cancel::new());
+        let outcome = archive
+            .client()
+            .run(&query, &path, &Cancel::new(), &Progress::new());
 
         assert_outcome(case.name, &outcome, &case.expect, directory.path());
         assert_eq!(delete.matched(), case.deleted, "{}: job deleted", case.name);
+    }
+}
+
+#[test]
+fn progress_counts_the_rows_received_once_the_table_header_arrives() {
+    struct Case {
+        name: &'static str,
+        sent: &'static [u8],
+        broken: bool,
+        received: Option<Received>,
+    }
+
+    let cases = [
+        Case {
+            name: "the whole result",
+            sent: fake::RESULT,
+            broken: false,
+            received: Some(Received {
+                rows: fake::RESULT_ROWS,
+                total: fake::RESULT_ROWS,
+            }),
+        },
+        Case {
+            name: "a download broken after two rows",
+            sent: &fake::RESULT[..fake::RESULT_DATA + 2 * fake::RESULT_ROW_BYTES + 10],
+            broken: true,
+            received: Some(Received {
+                rows: 2,
+                total: fake::RESULT_ROWS,
+            }),
+        },
+        Case {
+            name: "a download broken before the table header",
+            sent: &fake::RESULT[..2880],
+            broken: true,
+            received: None,
+        },
+    ];
+
+    for case in cases {
+        let mut archive = Archive::start();
+        archive.accepts(ADQL, 10);
+        archive.phases(&["COMPLETED"]);
+        if case.broken {
+            archive.breaks("/results/result", "application/fits", case.sent);
+        } else {
+            archive.serves("/results/result", 200, "application/fits", case.sent);
+        }
+        archive.deletes();
+
+        let directory = tempfile::tempdir().expect("a temporary directory");
+        let progress = Progress::new();
+        let _ = archive.client().run(
+            &Query::new(ADQL, 10),
+            &directory.path().join("result.fits"),
+            &Cancel::new(),
+            &progress,
+        );
+
+        assert_eq!(progress.received(), case.received, "{}", case.name);
     }
 }
 
@@ -323,7 +385,9 @@ fn cancel_stops_the_query_and_deletes_the_job() {
 
         let directory = tempfile::tempdir().expect("a temporary directory");
         let path = directory.path().join("result.fits");
-        let outcome = archive.client().run(&Query::new(ADQL, 10), &path, &cancel);
+        let outcome = archive
+            .client()
+            .run(&Query::new(ADQL, 10), &path, &cancel, &Progress::new());
 
         assert_outcome(name, &outcome, &Expect::Cancelled, directory.path());
         assert!(delete.matched(), "{name}: job deleted");
