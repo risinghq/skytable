@@ -1,4 +1,6 @@
-use std::io;
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::thread;
 
 use mockito::{Matcher, Mock, Server, ServerGuard};
 
@@ -82,13 +84,20 @@ impl Archive {
     }
 
     pub fn breaks(&mut self, path: &str, content_type: &str, start: &'static [u8]) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
+        let address = listener.local_addr().expect("a bound local address");
+        let content_type = content_type.to_string();
+
+        thread::spawn(move || {
+            if let Ok((stream, _)) = listener.accept() {
+                let _ = cut_short(&stream, &content_type, start);
+            }
+        });
+
         self.server
             .mock("GET", job(path).as_str())
-            .with_header("content-type", content_type)
-            .with_chunked_body(move |body| {
-                body.write_all(start)?;
-                Err(io::Error::from(io::ErrorKind::ConnectionReset))
-            })
+            .with_status(303)
+            .with_header("location", &format!("http://{address}/"))
             .create();
     }
 
@@ -103,4 +112,23 @@ impl Archive {
 
 pub fn job(path: &str) -> String {
     format!("/tap/async/{JOB_ID}{path}")
+}
+
+fn cut_short(stream: &TcpStream, content_type: &str, start: &[u8]) -> io::Result<()> {
+    let mut request = BufReader::new(stream);
+    let mut line = String::new();
+    while request.read_line(&mut line)? > 2 {
+        line.clear();
+    }
+
+    let mut response = stream;
+    write!(
+        response,
+        "HTTP/1.1 200 OK\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        start.len() + 1
+    )?;
+    response.write_all(start)?;
+    response.flush()?;
+
+    stream.shutdown(Shutdown::Write)
 }
