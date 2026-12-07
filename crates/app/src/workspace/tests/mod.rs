@@ -1,5 +1,6 @@
 mod archive;
 mod crossmatch;
+mod plots;
 mod selections;
 mod workflows;
 

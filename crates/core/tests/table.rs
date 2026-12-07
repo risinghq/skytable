@@ -1,6 +1,7 @@
 use skytable_core::select::Selection;
 use skytable_core::table::{
-    Column, Data, Direction, Precision, Table, TableError, Width, rounded, sort, visible,
+    Column, Data, Direction, Precision, Table, TableError, Width, readable_unit, rounded, sort,
+    visible,
 };
 
 fn real(name: &str, values: &[f64], precision: Precision) -> Column {
@@ -287,6 +288,43 @@ fn formats_cells() {
         assert_eq!(column.cell(row).as_deref(), want, "{name}");
         assert_eq!(column.is_missing(row), want.is_none(), "{name}: missing");
     }
+}
+
+#[test]
+fn writes_units_for_reading() {
+    let cases = [
+        ("Gaia proper motion", "mas.yr**-1", "mas/yr"),
+        ("velocity with a space", "km s-1", "km/s"),
+        ("already readable", "km/s", "km/s"),
+        ("plain", "deg", "deg"),
+        ("quoted name", "'electron'.s**-1", "electron/s"),
+        ("square", "arcsec**2", "arcsec²"),
+        ("bracketed exponent", "deg.s**(-1)", "deg/s"),
+        ("caret exponent", "m^2", "m²"),
+        ("chained division", "erg/cm2/s", "erg/(cm²·s)"),
+        ("only a negative power", "s**-1", "1/s"),
+        ("a function of a unit", "log(cm.s**-2)", "log(cm/s²)"),
+        ("a logarithmic unit", "[cm/s2]", "[cm/s²]"),
+        ("a numeric factor stays", "10-7W", "10-7W"),
+        ("a fractional power stays", "Hz**0.5", "Hz**0.5"),
+        ("trimmed", " mag ", "mag"),
+        ("empty", "", ""),
+    ];
+
+    for (name, unit, want) in cases {
+        assert_eq!(readable_unit(unit), want, "{name}");
+    }
+
+    let column = Column {
+        unit: Some("mas.yr**-1".into()),
+        ..real("pmra", &[1.0], Precision::Double)
+    };
+    assert_eq!(column.label(), "pmra (mas/yr)", "the label reads the unit");
+    assert_eq!(
+        column.unit.as_deref(),
+        Some("mas.yr**-1"),
+        "the column keeps the file's text"
+    );
 }
 
 #[test]

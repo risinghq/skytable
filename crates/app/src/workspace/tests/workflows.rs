@@ -1,10 +1,11 @@
 use std::time::{Duration, Instant};
 
-use gpui::{Bounds, Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext, point, px};
+use gpui::{Bounds, Modifiers, Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext, point, px};
 use skytable_archive::Client;
 use skytable_core::table::Stats;
 
 use super::archive::{press, replace};
+use super::plots::mouse_down;
 use super::{Opened, bounds, document, down, drag, launch, settle, up};
 use crate::plot;
 use crate::theme::Ink;
@@ -146,29 +147,34 @@ impl Session {
         self.choose(Y_AXIS[index], y);
     }
 
-    fn zoom_to(&mut self, index: usize, centre: (f64, f64), span: (f64, f64)) {
+    fn box_zoom(&mut self, index: usize, centre: (f64, f64), span: (f64, f64)) {
         let area = self.area(index);
+        let view = self.read(|document| document.plots[index].view);
+        let corner = |sign: f64| {
+            let point = at(
+                area,
+                view,
+                (
+                    centre.0 + sign * span.0 / 2.0,
+                    centre.1 + sign * span.1 / 2.0,
+                ),
+            );
+            point.clamp(&area.origin, &area.bottom_right())
+        };
+        let (from, to) = (corner(-1.0), corner(1.0));
 
-        for _ in 0..200 {
-            let view = self.read(|document| document.plots[index].view);
-            let wide = (view.x.end - view.x.start).abs() > span.0
-                || (view.y.end - view.y.start).abs() > span.1;
-            if !wide {
-                return;
+        self.actions += 1;
+        let gesture = [mouse_down(from, Modifiers::shift(), 1), drag(to), up(to)];
+        self.opened.cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            for event in gesture {
+                window.dispatch_event(event, cx);
             }
+        });
+        settle(&mut self.opened.cx);
 
-            let at = at(area, view, centre);
-            self.actions += 1;
-            let wheel = ScrollEvent {
-                position: at,
-                delta: ScrollDelta::Lines(point(0.0, 1.0)),
-                ..ScrollEvent::default()
-            };
-            self.opened.cx.simulate_event(wheel);
-            settle(&mut self.opened.cx);
-        }
-
-        panic!("{}: the plot zoomed in", self.name);
+        let zoomed = self.read(|document| document.plots[index].view);
+        assert_ne!(zoomed, view, "{}: the box zoomed in", self.name);
     }
 
     fn lasso(&mut self, index: usize, centre: (f64, f64), radius: (f64, f64)) -> usize {
@@ -235,6 +241,26 @@ impl Session {
     fn save_selection(&mut self, name: &str) {
         self.type_into("selection-name", name);
         self.keys("enter");
+    }
+
+    fn histogram_range(&mut self) -> String {
+        let (shown, full) = self.read(|document| {
+            let histogram = document.histogram.as_ref().expect("a histogram");
+            (
+                histogram.view,
+                histogram.full().expect("the histogram's values"),
+            )
+        });
+        let span = |scale: skytable_core::plot::Scale| {
+            format!(
+                "{:.2} to {:.2} ({:.1})",
+                scale.low(),
+                scale.high(),
+                scale.high() - scale.low()
+            )
+        };
+
+        format!("first view {}, every row {}", span(shown), span(full))
     }
 
     fn read<T>(&mut self, read: impl FnOnce(&crate::document::Document) -> T) -> T {
@@ -363,7 +389,7 @@ WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 245.897, -26.526, 0.3)
     run.click("plot-settings");
 
     run.step("zoom on the overdensity");
-    run.zoom_to(1, (-12.5, -19.0), (60.0, 60.0));
+    run.box_zoom(1, (-12.5, -19.0), (20.0, 20.0));
 
     run.step("lasso the overdensity and save it as comoving");
     let selected = run.lasso(1, (-12.5, -19.0), (2.5, 2.5));
@@ -374,6 +400,7 @@ WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 245.897, -26.526, 0.3)
 
     run.step("histogram of parallax");
     run.click("plot-settings");
+    run.reveal("settings-panel", HISTOGRAM_COLUMN);
     run.choose(HISTOGRAM_COLUMN, "parallax");
 
     run.step("read the parallax statistics of the cluster and the field");
@@ -384,10 +411,12 @@ WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 245.897, -26.526, 0.3)
         let column = document.histogram.as_ref().expect("a histogram").column;
         document.data.table.columns()[column].name.clone()
     });
+    let range = run.histogram_range();
 
     run.report(&[
         ("rows", rows.to_string(), "about 50 000"),
         ("selected", selected.to_string(), "the cluster"),
+        ("histogram range", range, "the parallaxes, not the outliers"),
         ("parallax", stats(&parallax), "mean near 0.5 mas"),
         (
             "distance",
@@ -435,7 +464,7 @@ WHERE parallax > 15 AND parallax_over_error > 5 AND radial_velocity IS NOT NULL"
     run.click("plot-settings");
 
     run.step("zoom on the clump");
-    run.zoom_to(1, (100.0, -28.0), (160.0, 160.0));
+    run.box_zoom(1, (100.0, -28.0), (160.0, 160.0));
 
     run.step("lasso the clump");
     let selected = run.lasso(1, (100.0, -28.0), (30.0, 22.0));
@@ -447,6 +476,11 @@ WHERE parallax > 15 AND parallax_over_error > 5 AND radial_velocity IS NOT NULL"
     run.step("plot g_abs against bp_rp");
     run.click("plot-settings");
     run.choose(Y_AXIS[0], "g_abs");
+
+    run.step("histogram of parallax");
+    run.reveal("settings-panel", HISTOGRAM_COLUMN);
+    run.choose(HISTOGRAM_COLUMN, "parallax");
+    let range = run.histogram_range();
 
     run.step("add the space velocities U, V and W");
     run.click("expressions");
@@ -466,6 +500,7 @@ WHERE parallax > 15 AND parallax_over_error > 5 AND radial_velocity IS NOT NULL"
     run.report(&[
         ("rows", rows.to_string(), "about 60 000"),
         ("selected", selected.to_string(), "about 200"),
+        ("histogram range", range, "the parallaxes, not the outliers"),
         ("parallax", stats(&parallax), "mean near 21 mas"),
         (
             "distance",

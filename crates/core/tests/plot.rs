@@ -1,5 +1,5 @@
 use skytable_core::fits;
-use skytable_core::plot::{Axes, Axis, Counts, Histogram, Scale, View, defaults, period};
+use skytable_core::plot::{Axes, Axis, Counts, Gaussian, Histogram, Scale, View, defaults, period};
 use skytable_core::sample::{self, SampleColumn, Values};
 use skytable_core::select::Selection;
 use skytable_core::table::Table;
@@ -160,18 +160,51 @@ fn zooms_around_a_point_and_pans() {
 
 #[test]
 fn fits_a_scale_to_finite_values() {
+    let two_clumps = [vec![-1000.0, 1e9], vec![0.0; 1000], vec![100.0; 1000]].concat();
+    let point_mass = [vec![0.0, 1000.0], vec![5.0; 5000]].concat();
+
     let cases = [
         (
             "padded",
             vec![0.0, f64::NAN, 100.0],
             Scale::new(-3.0, 103.0),
+            Scale::new(-3.0, 103.0),
         ),
-        ("one value", vec![5.0, 5.0], Scale::new(4.5, 5.5)),
-        ("nothing finite", vec![f64::NAN], Scale::new(0.0, 1.0)),
+        (
+            "one value",
+            vec![5.0, 5.0],
+            Scale::new(4.5, 5.5),
+            Scale::new(4.5, 5.5),
+        ),
+        (
+            "nothing finite",
+            vec![f64::NAN],
+            Scale::new(0.0, 1.0),
+            Scale::new(0.0, 1.0),
+        ),
+        (
+            "a small table keeps every row in the central span",
+            vec![100.0, 0.0, 50.0],
+            Scale::new(-3.0, 103.0),
+            Scale::new(-3.0, 103.0),
+        ),
+        (
+            "outliers stretch only the full span",
+            two_clumps,
+            Scale::new(-1000.0 - 0.03 * (1e9 + 1000.0), 1e9 + 0.03 * (1e9 + 1000.0)),
+            Scale::new(-3.0, 103.0),
+        ),
+        (
+            "a point mass centres the central span",
+            point_mass,
+            Scale::new(-30.0, 1030.0),
+            Scale::new(4.5, 5.5),
+        ),
     ];
 
-    for (name, values, want) in cases {
-        assert_eq!(Scale::fit(&values), want, "{name}");
+    for (name, values, full, central) in cases {
+        assert_eq!(Scale::fit(&values), full, "{name}: full");
+        assert_eq!(Scale::fit_central(&values), central, "{name}: central");
     }
 }
 
@@ -284,6 +317,16 @@ fn scales_counts_linearly_or_by_decade() {
             Counts::new(3, true),
             vec![1.0, 2.0],
         ),
+        (
+            "normalised, fractions allowed",
+            Counts::normalised(0.01, false),
+            (0..=5).map(|step| f64::from(step) * 0.2).collect(),
+        ),
+        (
+            "normalised, logarithmic down to the smallest share",
+            Counts::normalised(0.002, true),
+            vec![0.01, 0.1, 1.0],
+        ),
     ];
 
     for (name, counts, want) in cases {
@@ -304,6 +347,86 @@ fn scales_counts_linearly_or_by_decade() {
     assert!(
         Counts::new(1000, true).height(1.0) > 0.0,
         "a single row stays visible on a log axis"
+    );
+}
+
+#[test]
+fn leaves_room_above_the_tallest_bin() {
+    let cases = [
+        ("linear", Counts::new(100, false), 100.0),
+        ("logarithmic", Counts::new(1000, true), 1000.0),
+        ("normalised", Counts::normalised(0.01, false), 1.0),
+    ];
+
+    for (name, counts, tallest) in cases {
+        let roomy = counts.with_room(0.2);
+
+        assert!(
+            roomy.height(tallest) <= 0.8 + 1e-9,
+            "{name}: the top fifth stays empty, got {}",
+            roomy.height(tallest)
+        );
+        assert!(
+            roomy.height(tallest) < counts.height(tallest),
+            "{name}: bins get shorter to make room"
+        );
+    }
+}
+
+#[test]
+fn fits_a_gaussian_to_bin_counts() {
+    let curve = |peak: f64, mean: f64, sigma: f64| Gaussian { peak, mean, sigma };
+    let sampled = |truth: Gaussian, from: f64, step: f64, bins: usize| {
+        let centres: Vec<f64> = (0..bins).map(|i| from + step * i as f64).collect();
+        let counts: Vec<f64> = centres.iter().map(|&x| truth.at(x)).collect();
+
+        (centres, counts)
+    };
+    let skewed = (
+        vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+        vec![2.0, 30.0, 100.0, 30.0, 2.0, 0.0, 0.0, 40.0],
+    );
+
+    let cases = [
+        (
+            "an exact curve",
+            sampled(curve(100.0, 0.7, 1.3), -5.0, 0.5, 21),
+            Some(curve(100.0, 0.7, 1.3)),
+        ),
+        (
+            "far from zero",
+            sampled(curve(40.0, 1e6 + 0.1, 0.03), 1e6, 0.01, 21),
+            Some(curve(40.0, 1e6 + 0.1, 0.03)),
+        ),
+        (
+            "two filled bins",
+            (vec![0.0, 1.0, 2.0], vec![5.0, 0.0, 5.0]),
+            None,
+        ),
+    ];
+
+    for (name, (centres, counts), want) in cases {
+        let got = Gaussian::fit(&centres, &counts);
+
+        match (got, want) {
+            (Some(got), Some(want)) => {
+                let close = |a: f64, b: f64| (a - b).abs() <= 1e-6 * b.abs().max(1.0);
+                assert!(
+                    close(got.peak, want.peak)
+                        && close(got.mean, want.mean)
+                        && (got.sigma - want.sigma).abs() <= 1e-6 * want.sigma,
+                    "{name}: got {got:?}, want {want:?}"
+                );
+            }
+            (got, want) => assert_eq!(got, want, "{name}"),
+        }
+    }
+
+    let (centres, counts) = skewed;
+    let fitted = Gaussian::fit(&centres, &counts).expect("a peak with a far bump fits");
+    assert!(
+        (fitted.mean - 2.0).abs() < 0.1,
+        "least squares follows the peak, not the moments: {fitted:?}"
     );
 }
 

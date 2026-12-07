@@ -1,7 +1,10 @@
-use skytable_core::figure::{self, Axis, Bar, Body, Colour, Figure, Layout, Style, Swatch, Tick};
+use skytable_core::figure::{
+    self, Axis, Bar, Body, Colour, Figure, Layout, Line, Note, Style, Swatch, Tick,
+};
 
 const BACKGROUND: Colour = [250, 250, 252, 255];
 const BAR: Colour = [40, 90, 200, 255];
+const CURVE: Colour = [200, 90, 20, 255];
 const DOT: Colour = [20, 20, 30, 255];
 
 fn style() -> Style {
@@ -55,33 +58,54 @@ fn draws_plots_into_a_png() {
     let mut dots = vec![[0; 4]; columns as usize * rows as usize];
     dots[10 * columns as usize + 10] = DOT;
 
+    let bar = || Bar {
+        from: 0.0,
+        to: 0.5,
+        height: 0.5,
+        colour: BAR,
+    };
+    let curve = Line {
+        points: vec![(0.0, 0.25), (0.5, 0.75), (1.0, 0.25)],
+        width: 2.0,
+        colour: CURVE,
+    };
+
     let cases = [
         (
             "density image",
             Body::Density(dots),
+            Vec::new(),
             (area.left + 5.25, area.top + 5.25),
             DOT,
         ),
         (
             "histogram bars",
-            Body::Bars(vec![Bar {
-                from: 0.0,
-                to: 0.5,
-                height: 0.5,
-                colour: BAR,
-            }]),
+            Body::Bars(vec![bar()]),
+            Vec::new(),
             (area.left + area.width * 0.25, area.top + area.height * 0.9),
             BAR,
         ),
+        (
+            "a curve over the bars",
+            Body::Bars(vec![bar()]),
+            vec![curve],
+            (area.left + area.width * 0.5, area.top + area.height * 0.25),
+            CURVE,
+        ),
     ];
 
-    for (name, body, (x, y), want) in cases {
+    for (name, body, lines, (x, y), want) in cases {
         let figure = Figure {
             layout,
             title: "phot_g_mean_mag frente a bp_rp".into(),
             x: axis("bp_rp (mag)"),
             y: axis("phot_g_mean_mag (mag)"),
             body,
+            lines,
+            note: Some(Note {
+                text: "μ = 0.535 · σ = 0.112".into(),
+                colour: CURVE,
+            }),
             legend: vec![Swatch {
                 colour: BAR,
                 label: "Seleccionadas".into(),

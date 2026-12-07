@@ -1,0 +1,392 @@
+use gpui::{
+    InputEvent, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point,
+    TestAppContext, point, px, size,
+};
+use skytable_core::figure::Figure;
+use skytable_core::plot::Scale;
+
+use super::archive::{press, replace};
+use super::{Opened, bounds, document, drag, open, settle};
+use crate::document::Pane;
+use crate::{plot, text};
+
+#[derive(Clone, Copy)]
+enum Start {
+    Shift,
+    Tool,
+}
+
+#[derive(Debug, PartialEq)]
+struct Shown {
+    x: Scale,
+    y: Option<Scale>,
+}
+
+#[derive(Clone, Copy)]
+enum Of {
+    Current,
+    Central,
+    Full,
+}
+
+type Typed = (
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    Pane,
+    (f64, f64),
+    &'static [&'static str],
+);
+
+fn view(opened: &mut Opened, pane: Pane, of: Of) -> Shown {
+    let doc = document(opened);
+
+    doc.read_with(&opened.cx, |document, _| match pane {
+        Pane::Plot(index) => {
+            let plot = &document.plots[index];
+            let view = match of {
+                Of::Current => plot.view,
+                Of::Central => plot.central().expect("the plot has data"),
+                Of::Full => plot.full().expect("the plot has data"),
+            };
+
+            Shown {
+                x: view.x,
+                y: Some(view.y),
+            }
+        }
+        Pane::Histogram => {
+            let histogram = document.histogram.as_ref().expect("a histogram");
+            let x = match of {
+                Of::Current => histogram.view,
+                Of::Central => histogram.central().expect("the histogram has data"),
+                Of::Full => histogram.full().expect("the histogram has data"),
+            };
+
+            Shown { x, y: None }
+        }
+    })
+}
+
+fn near(got: Scale, want: Scale) -> bool {
+    let within = (want.high() - want.low()).abs() * 1e-9;
+
+    (got.start - want.start).abs() <= within && (got.end - want.end).abs() <= within
+}
+
+pub(super) fn mouse_down(
+    position: Point<Pixels>,
+    modifiers: Modifiers,
+    click_count: usize,
+) -> PlatformInput {
+    MouseDownEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers,
+        click_count,
+        first_mouse: false,
+    }
+    .to_platform_input()
+}
+
+fn mouse_up(position: Point<Pixels>, click_count: usize) -> PlatformInput {
+    MouseUpEvent {
+        button: MouseButton::Left,
+        position,
+        modifiers: Modifiers::none(),
+        click_count,
+    }
+    .to_platform_input()
+}
+
+fn dispatch(opened: &mut Opened, events: Vec<PlatformInput>) {
+    opened.cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        for event in events {
+            window.dispatch_event(event, cx);
+        }
+    });
+    settle(&mut opened.cx);
+}
+
+fn tall(opened: &mut Opened) {
+    opened.cx.simulate_resize(size(px(1600.0), px(2400.0)));
+    settle(&mut opened.cx);
+}
+
+fn histogram_figure(opened: &mut Opened) -> Figure {
+    let doc = document(opened);
+
+    doc.read_with(&opened.cx, |document, _| {
+        plot::Sketch::new(document, Pane::Histogram)
+            .expect("a drawn histogram")
+            .draw()
+    })
+}
+
+#[gpui::test]
+fn a_box_zooms_a_plot_and_a_double_click_shows_every_row(cx: &mut TestAppContext) {
+    let cases = [
+        ("shift-drag on a scatter plot", Pane::Plot(0), Start::Shift),
+        (
+            "the zoom tool on a scatter plot",
+            Pane::Plot(1),
+            Start::Tool,
+        ),
+        ("shift-drag on the histogram", Pane::Histogram, Start::Shift),
+        (
+            "the zoom tool on the histogram",
+            Pane::Histogram,
+            Start::Tool,
+        ),
+    ];
+
+    for (name, pane, start) in cases {
+        let mut opened = open(cx);
+        let (drawing, tool): (&'static str, &'static str) = match pane {
+            Pane::Plot(0) => ("drawing-0", "zoom-tool-0"),
+            Pane::Plot(_) => ("drawing-1", "zoom-tool-1"),
+            Pane::Histogram => ("drawing-histogram", "zoom-tool-histogram"),
+        };
+
+        let first = view(&mut opened, pane, Of::Current);
+        assert_eq!(
+            first,
+            view(&mut opened, pane, Of::Central),
+            "{name}: the first view leaves out the outer 0.1 percent of each axis"
+        );
+
+        let modifiers = match start {
+            Start::Shift => Modifiers::shift(),
+            Start::Tool => {
+                press(&mut opened, tool);
+                Modifiers::none()
+            }
+        };
+
+        let area = plot::inset(bounds(&mut opened, drawing));
+        let at = |fx: f32, fy: f32| {
+            point(
+                area.left() + area.size.width * fx,
+                area.top() + area.size.height * fy,
+            )
+        };
+        let (from, to) = (at(0.6, 0.8), at(0.2, 0.3));
+        dispatch(
+            &mut opened,
+            vec![
+                mouse_down(from, modifiers, 1),
+                drag(at(0.4, 0.5)),
+                drag(to),
+                mouse_up(to, 1),
+            ],
+        );
+
+        let (fx, fy) = (
+            (plot::fraction(area, to).0, plot::fraction(area, from).0),
+            (plot::fraction(area, to).1, plot::fraction(area, from).1),
+        );
+        let zoomed = view(&mut opened, pane, Of::Current);
+        assert!(
+            near(zoomed.x, first.x.between(fx.0, fx.1)),
+            "{name}: x spans the box, got {:?}",
+            zoomed.x
+        );
+        if let (Some(got), Some(before)) = (zoomed.y, first.y) {
+            assert!(
+                near(got, before.between(fy.0, fy.1)),
+                "{name}: y spans the box, got {got:?}"
+            );
+        }
+        assert!(
+            super::selection(&mut opened).is_empty(),
+            "{name}: a box selects no rows"
+        );
+
+        let centre = area.center();
+        dispatch(
+            &mut opened,
+            vec![
+                mouse_down(centre, Modifiers::none(), 1),
+                mouse_up(centre, 1),
+                mouse_down(centre, Modifiers::none(), 2),
+                mouse_up(centre, 2),
+            ],
+        );
+        assert_eq!(
+            view(&mut opened, pane, Of::Current),
+            view(&mut opened, pane, Of::Full),
+            "{name}: a double click shows every row"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_typed_axis_range_sets_the_view_and_says_what_is_wrong(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    tall(&mut opened);
+    press(&mut opened, "plot-settings");
+
+    let first = view(&mut opened, Pane::Plot(0), Of::Current);
+    let histogram = view(&mut opened, Pane::Histogram, Of::Current);
+
+    let cases: [Typed; 4] = [
+        (
+            "a comma decimal sets the minimum",
+            &[("range-low-x-0", "1,5")],
+            Pane::Plot(0),
+            (1.5, first.x.high()),
+            &[],
+        ),
+        (
+            "a maximum below the minimum",
+            &[("range-high-x-0", "1")],
+            Pane::Plot(0),
+            (1.5, first.x.high()),
+            &["range-error-x-0"],
+        ),
+        (
+            "a word is not a number",
+            &[("range-low-x-histogram", "doce")],
+            Pane::Histogram,
+            (histogram.x.low(), histogram.x.high()),
+            &["range-error-x-0", "range-error-x-histogram"],
+        ),
+        (
+            "both bounds of the histogram",
+            &[
+                ("range-low-x-histogram", "12"),
+                ("range-high-x-histogram", "18"),
+            ],
+            Pane::Histogram,
+            (12.0, 18.0),
+            &["range-error-x-0"],
+        ),
+    ];
+
+    for (name, typed, pane, want, alerts) in cases {
+        for &(field, value) in typed {
+            replace(&mut opened, field, value);
+        }
+        opened.cx.simulate_keystrokes("enter");
+        settle(&mut opened.cx);
+
+        let got = view(&mut opened, pane, Of::Current).x;
+        assert_eq!((got.low(), got.high()), want, "{name}: the view");
+
+        let shown = ["range-error-x-0", "range-error-x-histogram"]
+            .into_iter()
+            .filter(|selector| opened.cx.debug_bounds(selector).is_some())
+            .collect::<Vec<_>>();
+        assert_eq!(shown, alerts.to_vec(), "{name}: the alerts shown");
+    }
+
+    press(&mut opened, "autoscale-histogram");
+    assert_eq!(
+        view(&mut opened, Pane::Histogram, Of::Current),
+        view(&mut opened, Pane::Histogram, Of::Central),
+        "Escala automática returns to the first view"
+    );
+}
+
+#[gpui::test]
+fn the_histogram_normalises_and_fits_a_gaussian(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    tall(&mut opened);
+    press(&mut opened, "plot-settings");
+    press(&mut opened, "normalise");
+    press(&mut opened, "gaussian-fit");
+
+    let figure = histogram_figure(&mut opened);
+    let labels: Vec<&str> = figure
+        .y
+        .ticks
+        .iter()
+        .map(|tick| tick.label.as_str())
+        .collect();
+    assert_eq!(
+        figure.y.title,
+        text::NORMAL_AXIS,
+        "the count axis says what it counts"
+    );
+    assert!(
+        labels.contains(&"1"),
+        "the count axis marks the peak at 1, got {labels:?}"
+    );
+    assert_eq!(figure.lines.len(), 1, "the fitted curve is drawn");
+    assert!(
+        figure
+            .note
+            .as_ref()
+            .is_some_and(|note| note.text.starts_with("μ = ")),
+        "the fitted mean and sigma are written on the plot"
+    );
+    assert!(
+        opened.cx.debug_bounds("fit-result").is_some(),
+        "the settings show the fit and how it was made"
+    );
+
+    let area = plot::inset(bounds(&mut opened, "drawing-histogram"));
+    let at = |fx: f32| {
+        point(
+            area.left() + area.size.width * fx,
+            area.top() + area.size.height * 0.5,
+        )
+    };
+    dispatch(
+        &mut opened,
+        vec![
+            mouse_down(at(0.3), Modifiers::none(), 1),
+            drag(at(0.5)),
+            drag(at(0.7)),
+            mouse_up(at(0.7), 1),
+        ],
+    );
+
+    let doc = document(&mut opened);
+    let (fit, want, shown) = doc.read_with(&opened.cx, |document, _| {
+        let histogram = document.histogram.as_ref().expect("a histogram");
+        let binned = histogram.current().expect("binned rows");
+
+        (
+            binned.fit,
+            binned.histogram.gaussian(binned.histogram.selected()),
+            histogram.view,
+        )
+    });
+    let fit = fit.expect("the selection is fitted");
+    assert_eq!(Some(fit), want, "the fit follows the selected rows");
+    assert!(
+        (shown.low()..shown.high()).contains(&fit.mean),
+        "the fitted mean {} lies in the view",
+        fit.mean
+    );
+
+    let figure = histogram_figure(&mut opened);
+    assert_eq!(
+        figure.lines.len(),
+        2,
+        "the outline of all rows and the fitted curve are drawn"
+    );
+
+    let selected = super::selection(&mut opened);
+    let centre = area.center();
+    dispatch(
+        &mut opened,
+        vec![
+            mouse_down(centre, Modifiers::none(), 1),
+            mouse_up(centre, 1),
+            mouse_down(centre, Modifiers::none(), 2),
+            mouse_up(centre, 2),
+        ],
+    );
+    assert_eq!(
+        super::selection(&mut opened),
+        selected,
+        "a double click keeps the selection"
+    );
+    assert_eq!(
+        view(&mut opened, Pane::Histogram, Of::Current),
+        view(&mut opened, Pane::Histogram, Of::Full),
+        "a double click shows every row"
+    );
+}
