@@ -118,10 +118,16 @@ pub fn error(text: &str, error: &Error, wanted: Type) -> String {
             function,
             expected,
             found,
-        } => format!(
-            "{function} necesita {} y recibe {found} ({at}).",
-            arguments(*expected)
-        ),
+        } => {
+            let count = format!(
+                "{function} necesita {} y recibe {found} ({at}).",
+                arguments(*expected)
+            );
+            match skytable_expr::function(function) {
+                Some(signature) => format!("{count} Se escribe {signature}."),
+                None => count,
+            }
+        }
         ErrorKind::TypeMismatch { expected, .. } => {
             mismatch(text, &error.span, *expected, wanted, &at)
         }

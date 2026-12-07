@@ -6,7 +6,7 @@ use gpui::{
     IntoElement, KeyBinding, MouseButton, ParentElement, Render, Role, SharedString,
     StatefulInteractiveElement, Styled, Subscription, Window, actions, anchored, deferred, div, px,
 };
-use skytable_expr::reference;
+use skytable_expr::{Signature, functions, reference};
 
 use super::input::{Changed, Submit, TextInput};
 use crate::{text, theme};
@@ -29,7 +29,30 @@ pub fn bindings() -> Vec<KeyBinding> {
 #[derive(Debug, PartialEq)]
 pub struct Suggestions {
     pub range: Range<usize>,
-    pub names: Vec<SharedString>,
+    pub options: Vec<Suggestion>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Suggestion {
+    Column(SharedString),
+    Function(Signature),
+}
+
+impl Suggestion {
+    fn label(&self) -> SharedString {
+        match self {
+            Suggestion::Column(name) => name.clone(),
+            Suggestion::Function(signature) => signature.to_string().into(),
+        }
+    }
+
+    fn written(&self, after: &str) -> String {
+        match self {
+            Suggestion::Column(name) => reference(name),
+            Suggestion::Function(signature) if after.starts_with('(') => signature.name.into(),
+            Suggestion::Function(signature) => format!("{}(", signature.name),
+        }
+    }
 }
 
 pub fn suggest(text: &str, cursor: usize, names: &[SharedString]) -> Option<Suggestions> {
@@ -60,24 +83,27 @@ pub fn suggest(text: &str, cursor: usize, names: &[SharedString]) -> Option<Sugg
     }
 
     let typed = typed.to_lowercase();
-    let mut found: Vec<(bool, &SharedString)> = names
+    let columns = names.iter().filter_map(|name| {
+        let lower = name.to_lowercase();
+        let at = lower.find(&typed)?;
+
+        (lower != typed).then(|| (at > 0, Suggestion::Column(name.clone())))
+    });
+    let calls = functions()
         .iter()
-        .filter_map(|name| {
-            let lower = name.to_lowercase();
-            let at = lower.find(&typed)?;
+        .filter(|signature| !quoted && signature.name.starts_with(&typed))
+        .map(|&signature| (false, Suggestion::Function(signature)));
 
-            (lower != typed).then_some((at > 0, name))
-        })
-        .collect();
-    found.sort_by_key(|&(inside, _)| inside);
+    let mut found: Vec<(bool, Suggestion)> = columns.chain(calls).collect();
+    found.sort_by_key(|(inside, _)| *inside);
 
-    let names: Vec<SharedString> = found
+    let options: Vec<Suggestion> = found
         .into_iter()
         .take(SHOWN)
-        .map(|(_, name)| name.clone())
+        .map(|(_, option)| option)
         .collect();
 
-    (!names.is_empty()).then_some(Suggestions { range, names })
+    (!options.is_empty()).then_some(Suggestions { range, options })
 }
 
 pub struct ExpressionField {
@@ -163,7 +189,7 @@ impl ExpressionField {
             return;
         };
 
-        let count = shown.names.len() as isize;
+        let count = shown.options.len() as isize;
         let next = match self.highlighted {
             Some(current) => (current as isize + by).rem_euclid(count),
             None if by > 0 => 0,
@@ -177,11 +203,11 @@ impl ExpressionField {
         let Some(shown) = self.suggestions(window, cx) else {
             return;
         };
-        let Some(name) = shown.names.get(index) else {
+        let Some(option) = shown.options.get(index) else {
             return;
         };
 
-        let written = reference(name);
+        let written = option.written(&self.input.read(cx).text()[shown.range.end..]);
         self.input.update(cx, |input, cx| {
             input.complete(shown.range, &written, window, cx);
         });
@@ -225,41 +251,46 @@ impl ExpressionField {
     }
 
     fn list(&self, shown: Suggestions, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let count = shown.names.len();
+        let count = shown.options.len();
         let highlighted = self.highlighted;
 
-        let options = shown.names.into_iter().enumerate().map(|(index, name)| {
-            let current = highlighted == Some(index);
+        let options = shown
+            .options
+            .into_iter()
+            .enumerate()
+            .map(|(index, option)| {
+                let current = highlighted == Some(index);
+                let name = option.label();
 
-            div()
-                .id(("suggestion", index))
-                .role(Role::ListBoxOption)
-                .aria_label(name.clone())
-                .aria_selected(current)
-                .aria_position_in_set(index + 1)
-                .aria_size_of_set(count)
-                .flex()
-                .items_center()
-                .h(theme::ROW)
-                .px(px(8.0))
-                .rounded(px(4.0))
-                .whitespace_nowrap()
-                .overflow_hidden()
-                .text_ellipsis()
-                .cursor_pointer()
-                .map(|option| {
-                    if current {
-                        option.bg(theme::accent_soft())
-                    } else {
-                        option.hover(|style| style.bg(theme::neutral(3)))
-                    }
-                })
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| this.accept(index, window, cx)),
-                )
-                .child(name)
-        });
+                div()
+                    .id(("suggestion", index))
+                    .role(Role::ListBoxOption)
+                    .aria_label(name.clone())
+                    .aria_selected(current)
+                    .aria_position_in_set(index + 1)
+                    .aria_size_of_set(count)
+                    .flex()
+                    .items_center()
+                    .h(theme::ROW)
+                    .px(px(8.0))
+                    .rounded(px(4.0))
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .cursor_pointer()
+                    .map(|option| {
+                        if current {
+                            option.bg(theme::accent_soft())
+                        } else {
+                            option.hover(|style| style.bg(theme::neutral(3)))
+                        }
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _, window, cx| this.accept(index, window, cx)),
+                    )
+                    .child(name)
+            });
 
         deferred(
             anchored().snap_to_window_with_margin(px(8.0)).child(
@@ -347,18 +378,83 @@ mod tests {
             ("a number is not a name", "1e5|", None),
             ("no word before the cursor", "parallax |", None),
             ("nothing matches", "zeta|", None),
+            (
+                "functions follow the columns that start the same",
+                "p|",
+                Some((
+                    0..1,
+                    vec![
+                        "parallax",
+                        "parallax_error",
+                        "Phot_G",
+                        "pow(x, y)",
+                        "pm_l(ra, dec, pmra, pmdec)",
+                        "pm_b(ra, dec, pmra, pmdec)",
+                        "ra_parallax_corr",
+                    ],
+                )),
+            ),
+            (
+                "a function's whole name offers its call",
+                "1 + sep|",
+                Some((4..7, vec!["sep(ra, dec, ra0, dec0)"])),
+            ),
+            (
+                "functions match only from the start",
+                "ra|",
+                Some((0..2, vec!["ra_parallax_corr", "parallax", "parallax_error"])),
+            ),
+            ("a quoted name offers no function", "\"ga|", None),
         ];
 
         for (name, marked, want) in cases {
             let cursor = marked.find('|').expect("a cursor mark");
             let text = marked.replace('|', "");
-            let got = suggest(&text, cursor, &names);
+            let got = suggest(&text, cursor, &names).map(|shown| {
+                let labels: Vec<SharedString> =
+                    shown.options.iter().map(Suggestion::label).collect();
+                (shown.range, labels)
+            });
 
-            let want = want.map(|(range, names)| Suggestions {
-                range,
-                names: names.into_iter().map(SharedString::from).collect(),
+            let want = want.map(|(range, labels)| {
+                (range, labels.into_iter().map(SharedString::from).collect())
             });
             assert_eq!(got, want, "{name}");
+        }
+    }
+
+    #[test]
+    fn accepting_writes_a_column_reference_or_a_call() {
+        let sep = skytable_expr::function("sep").expect("the sep function");
+        let cases = [
+            (
+                "a plain column",
+                Suggestion::Column("parallax".into()),
+                "",
+                "parallax",
+            ),
+            (
+                "a column that needs quotes",
+                Suggestion::Column("flux (e-/s)".into()),
+                "",
+                "\"flux (e-/s)\"",
+            ),
+            (
+                "a function opens its call",
+                Suggestion::Function(sep),
+                " > 1",
+                "sep(",
+            ),
+            (
+                "a function before a parenthesis",
+                Suggestion::Function(sep),
+                "(ra, dec, 0, 0)",
+                "sep",
+            ),
+        ];
+
+        for (name, option, after, want) in cases {
+            assert_eq!(option.written(after), want, "{name}");
         }
     }
 }
