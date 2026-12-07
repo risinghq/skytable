@@ -5,8 +5,9 @@ use skytable_core::select::Selection;
 
 use super::archive::press;
 use super::{Opened, ROWS, bounds, click, column, document, open, row, selection, settle};
-use crate::document::{Calculated, Document};
+use crate::document::{Calculated, Document, Pane};
 use crate::theme::Ink;
+use crate::{plot, text};
 
 fn pick_rows(opened: &mut Opened, from: f32, to: f32) {
     let grid = bounds(opened, "grid");
@@ -76,7 +77,39 @@ fn saved_selections_show_together_in_their_own_colours(cx: &mut TestAppContext) 
             ("A".into(), Ink::Saved(0), 3),
             ("B".into(), Ink::Saved(1), 2),
         ],
-        "each saved selection is a layer in its own colour"
+        "each saved selection is drawn in its own colour"
+    );
+
+    let binned = read(&mut opened, |document| {
+        let state = document.histogram.as_ref().expect("a histogram");
+        let binned = state.current().expect("the binned histogram");
+
+        (binned.histogram.layers(), binned.layers.len())
+    });
+    assert_eq!(
+        binned,
+        (2, 2),
+        "the histogram counts each visible selection"
+    );
+
+    let legend = read(&mut opened, |document| {
+        plot::Sketch::new(document, Pane::Histogram)
+            .expect("a drawn histogram")
+            .draw()
+            .legend
+            .into_iter()
+            .map(|swatch| (swatch.label, swatch.colour))
+            .collect::<Vec<_>>()
+    });
+    let names: Vec<&str> = legend.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        [text::ALL_ROWS, "A", "B"],
+        "the drawn figure's legend names every layer"
+    );
+    assert!(
+        legend[1].1 != legend[0].1 && legend[2].1 != legend[1].1 && legend[2].1 != legend[0].1,
+        "each saved layer draws in its own colour"
     );
 
     let stats = read(&mut opened, |document| {
@@ -91,7 +124,7 @@ fn saved_selections_show_together_in_their_own_colours(cx: &mut TestAppContext) 
     assert_eq!(
         layers(&mut opened).last(),
         Some(&("Selección".into(), Ink::Selection, 1)),
-        "the current selection is the last layer, in the accent"
+        "the current selection is drawn last, in the accent"
     );
 
     press(&mut opened, "visible-saved-0");
@@ -102,7 +135,7 @@ fn saved_selections_show_together_in_their_own_colours(cx: &mut TestAppContext) 
     assert_eq!(
         names,
         ["B", "Selección"],
-        "a hidden selection leaves the layers"
+        "a hidden selection leaves the plots"
     );
 
     press(&mut opened, "delete-saved-1");
@@ -213,7 +246,7 @@ fn only_the_selection_narrows_the_table_the_plots_and_the_statistics(cx: &mut Te
     );
     assert!(
         layers(&mut opened).is_empty(),
-        "the selection that narrows the view is not a layer over itself"
+        "the selection that narrows the view is not drawn over itself"
     );
 
     press(&mut opened, "clear");

@@ -212,6 +212,7 @@ fn fits_a_scale_to_finite_values() {
 fn bins_a_column_and_its_selection() {
     let values = [0.0, 0.5, 1.0, 1.5, 2.0, f64::NAN, 5.0, -1.0, f64::INFINITY];
     let picked = Selection::from_rows(values.len(), [1, 3, 5]);
+    let field = Selection::from_rows(values.len(), [0, 2, 4, 6]);
     let none = Selection::default();
 
     let cases = [
@@ -219,43 +220,70 @@ fn bins_a_column_and_its_selection() {
             "two bins over the data",
             0.0,
             2.0,
-            &picked,
+            vec![&picked],
             [2, 3],
-            [1, 1],
-            1,
+            vec![[1, 1]],
+            vec![1],
         ),
         (
             "a reversed span bins the same",
             2.0,
             0.0,
-            &picked,
+            vec![&picked],
             [2, 3],
-            [1, 1],
-            1,
+            vec![[1, 1]],
+            vec![1],
         ),
         (
             "values outside the span are left out",
             0.25,
             2.25,
-            &picked,
+            vec![&picked],
             [2, 2],
-            [1, 1],
-            1,
+            vec![[1, 1]],
+            vec![1],
         ),
-        ("no selection", 0.0, 2.0, &none, [2, 3], [0, 0], 0),
+        (
+            "each selection is counted apart",
+            0.0,
+            2.0,
+            vec![&field, &picked],
+            [2, 3],
+            vec![[1, 2], [1, 1]],
+            vec![0, 1],
+        ),
+        (
+            "an empty selection",
+            0.0,
+            2.0,
+            vec![&none],
+            [2, 3],
+            vec![[0, 0]],
+            vec![0],
+        ),
+        ("no selections", 0.0, 2.0, vec![], [2, 3], vec![], vec![]),
     ];
 
-    for (name, from, to, selection, all, selected, missing_selected) in cases {
-        let histogram = Histogram::new(&values, from, to, 2, selection);
+    for (name, from, to, selections, all, selected, missing_selected) in cases {
+        let histogram = Histogram::new(&values, from, to, 2, &selections);
 
         assert_eq!(histogram.all(), all, "{name}: all");
-        assert_eq!(histogram.selected(), selected, "{name}: selected");
+        assert_eq!(histogram.layers(), selections.len(), "{name}: layers");
+        for (layer, (selected, missing_selected)) in
+            selected.iter().zip(&missing_selected).enumerate()
+        {
+            assert_eq!(
+                histogram.selected(layer),
+                selected,
+                "{name}: selected in {layer}"
+            );
+            assert_eq!(
+                histogram.missing_selected(layer),
+                *missing_selected,
+                "{name}: missing among the selected in {layer}"
+            );
+        }
         assert_eq!(histogram.missing(), 2, "{name}: missing");
-        assert_eq!(
-            histogram.missing_selected(),
-            missing_selected,
-            "{name}: missing among the selected"
-        );
         assert_eq!(
             (histogram.edge(0), histogram.edge(2)),
             (from.min(to), from.max(to)),
@@ -283,7 +311,7 @@ fn bins_extreme_finite_values() {
         "a pan stops at the finite ends"
     );
 
-    let histogram = Histogram::new(&values, span.start, span.end, 2, &Selection::default());
+    let histogram = Histogram::new(&values, span.start, span.end, 2, &[]);
 
     assert_eq!(histogram.all(), [2, 3], "every finite value is counted");
     assert_eq!(histogram.missing(), 0);
@@ -441,7 +469,7 @@ fn bins_subnormal_values() {
         "a subnormal span keeps its width"
     );
 
-    let histogram = Histogram::new(&values, span.start, span.end, 2, &Selection::default());
+    let histogram = Histogram::new(&values, span.start, span.end, 2, &[]);
 
     assert_eq!(histogram.all(), [1, 1], "both subnormal values are counted");
     assert!(

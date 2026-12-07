@@ -8,6 +8,7 @@ use skytable_core::plot::Scale;
 use super::archive::{press, replace};
 use super::{Opened, bounds, document, drag, open, settle};
 use crate::document::Pane;
+use crate::theme::Ink;
 use crate::{plot, text};
 
 #[derive(Clone, Copy)]
@@ -346,10 +347,15 @@ fn the_histogram_normalises_and_fits_a_gaussian(cx: &mut TestAppContext) {
     let (fit, want, shown) = doc.read_with(&opened.cx, |document, _| {
         let histogram = document.histogram.as_ref().expect("a histogram");
         let binned = histogram.current().expect("binned rows");
+        let layer = binned
+            .layers
+            .iter()
+            .position(|layer| layer.ink == Ink::Selection)
+            .expect("the current selection is a layer");
 
         (
             binned.fit,
-            binned.histogram.gaussian(binned.histogram.selected()),
+            binned.histogram.gaussian(binned.histogram.selected(layer)),
             histogram.view,
         )
     });
