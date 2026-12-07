@@ -14,7 +14,9 @@ Otherwise skytable picks two pairs of numeric columns that vary.
 Each plot shades its points by density on a logarithmic scale, so dense regions
 keep their structure. Every point grows by one screen pixel on each side, so a
 single row, or thousands of rows at one value, draws as a dot three pixels wide.
-Magnitude grows downward and right ascension grows leftward.
+A cell holding rows of a shown [selection](selections.md) is tinted with that
+selection's colour, more strongly the larger their share of the cell. Magnitude
+grows downward and right ascension grows leftward.
 
 Under **Gráficos**, **Eje X** and **Eje Y** choose the column of each axis, with
 the mouse or with Enter and the arrow keys. **Invertir el eje x** and **Invertir
@@ -30,7 +32,9 @@ The histogram counts one numeric column, by default the vertical column of the
 first plot. Under **Gráficos**, **Columna** chooses the column, **Intervalos**
 the number of bins, and **Recuento en escala logarítmica** shows the counts on a
 logarithmic axis. Rows without a value are left out and counted above the bars.
-With a selection, the selected rows of each bin are drawn over all its rows.
+Each shown [saved selection](selections.md) and the current selection are drawn
+over all rows of each bin in their own colours, the smallest in front, and a
+legend names them.
 
 **Normalizar** divides each set of bars by its tallest bin, so the peak reaches
 1 and the axis reads **Fracción del máximo**. With a selection, the selected

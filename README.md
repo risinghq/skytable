@@ -29,8 +29,8 @@ libraries Linux needs.
 - [Linked plots](docs/plots.md): two density plots and a histogram that stay
   readable with hundreds of thousands of rows.
 - [Selections](docs/selections.md): a lasso in any plot selects the same stars
-  in every view and in the statistics. Saved selections sit side by side in the
-  statistics, each in its own colour, and combine into new ones.
+  in every view and in the statistics. Saved selections show together in their
+  own colours and combine into new ones.
 - [Calculated columns and filters](docs/columns-and-filters.md): derive absolute
   magnitudes, Galactic coordinates or space velocities, or cut on quality and
   angular distance, without leaving the window.

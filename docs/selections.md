@@ -34,10 +34,12 @@ selection. A click on a saved selection brings it back, and × deletes it. Saved
 selections last while the table is open.
 
 Each saved selection has its own colour, shown in the box before its name. The
-column statistics give one line for every saved selection whose box is ticked,
-marked with its colour, and one for the current selection. Untick the box to
-hide a selection from the statistics. The plots and the histogram draw only the
-current selection, in blue.
+plots and the histogram draw every saved selection whose box is ticked over the
+density of all rows, and the current selection last, in blue. Untick the box to
+hide a selection from the plots and the statistics. The histogram's legend names
+each colour.
+
+![The comoving stars of M4 and the field in two colours](images/m4.png)
 
 ## Combine selections
 
@@ -64,8 +66,8 @@ selections says which total they use.
 With a filter, the selected rows are the rows you picked that also pass it.
 Picked rows that the filter hides stay picked and come back when the filter is
 off. **Guardar selección** saves the rows that are selected. A saved selection
-keeps its rows under any filter, and the statistics and its count show the ones
-that pass.
+keeps its rows under any filter, and the plots, the statistics and its count
+show the ones that pass.
 
 ## A table from a selection
 

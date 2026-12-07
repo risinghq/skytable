@@ -2,7 +2,7 @@
 
 **Exportar** saves the open table or its plots, or copies rows into a new table.
 
-![The export panel with Exportar tabla… and Crear tabla](images/export-panel.png)
+![The export panel with Exportar tabla… and Crear tabla](images/export-window.png)
 
 ## Tables
 

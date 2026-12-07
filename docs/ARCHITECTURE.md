@@ -30,16 +30,16 @@ flowchart LR
     dataset --> series[Series]
     series --> density[plot::Density]
     density --> shade[plot::shade]
-    selection[Selection] --> shade
+    layers[Layers] --> shade
     shade --> image[RenderImage]
     image --> frame[Frame]
     dataset --> values[Values]
     values --> histogram[plot::Histogram]
-    selection --> histogram
+    layers --> histogram
     histogram --> frame
     dataset --> grid[Grid]
-    selection --> grid
-    selection --> layers[Layers]
+    selection[Selection] --> grid
+    selection --> layers
     layers --> columns[Column list]
 ```
 
@@ -96,11 +96,11 @@ flowchart LR
    pixel of every row and the count of points per pixel. `with_dots` then gives
    each pixel the counts of the densest pixel within the radius, one logical
    pixel, so a lone row or a point mass shows as a dot. When only the generation
-   changed, it keeps the density and counts the selected rows per pixel from the
-   stored pixels. [`shade`](../crates/core/src/plot/shade.rs) maps each count to
-   a colour on a logarithmic ramp and mixes it towards the highlight ramp by the
-   selected share of the cell. Placing the rows and shading run in parallel with
-   `rayon`.
+   changed, it keeps the density and counts the rows of every layer per pixel
+   from the stored pixels. [`shade`](../crates/core/src/plot/shade.rs) maps each
+   count to a colour on a logarithmic ramp and mixes it towards each layer's
+   ramp by that layer's share of the cell, the smallest set last. Placing the
+   rows and shading run in parallel with `rayon`.
 7. The [scatter plot](../crates/app/src/plot/scatter.rs) paints the newest
    image, then its [axes](../crates/app/src/plot/axes.rs) with
    [ticks](../crates/core/src/plot/ticks.rs), then the lasso being drawn. While
@@ -109,21 +109,23 @@ flowchart LR
 8. The histogram asks its document for bins. The key is the values, the span of
    the view, the bin count and the selection generation.
    [`plot::Histogram`](../crates/core/src/plot/histogram.rs) splits the span
-   into equal bins and counts, in parallel chunks, every row and every selected
-   row in each bin, and the rows without a finite value. Rows outside the span
-   are not counted, so a zoom bins only the rows in view.
+   into equal bins and counts, in parallel chunks, every row and the rows of
+   each layer in each bin, and the rows without a finite value. Rows outside the
+   span are not counted, so a zoom bins only the rows in view.
    [`Counts`](../crates/core/src/plot/counts.rs) maps a count to a bar height,
    linear from zero or logarithmic from one row, and picks whole-row ticks.
    `with_room` raises the top of the axis so a band stays free for the fit's
    note. The same background job fits a
-   [`Gaussian`](../crates/core/src/plot/fit.rs) to the counts of the selection,
-   or of all rows without one, by Levenberg-Marquardt least squares started from
-   the moments. The [histogram pane](../crates/app/src/plot/histogram.rs) builds
-   one `Shape` of bars, outline, fitted curve and note, paints the bars with
-   quads and the lines with paths, and the PNG export draws the same `Shape`.
-   While new bins are counted, it draws the previous bins at their own edges.
-   Above the bars, the count of rows without a value takes the longest wording
-   that fits beside the axis title or the legend.
+   [`Gaussian`](../crates/core/src/plot/fit.rs) to the counts of the current
+   selection's layer, or of all rows without one, by Levenberg-Marquardt least
+   squares started from the moments. The
+   [histogram pane](../crates/app/src/plot/histogram.rs) builds one `Shape` of
+   bars, outline, fitted curve and note, one set of bars per layer with the
+   smallest in front, paints the bars with quads and the lines with paths, and
+   the PNG export draws the same `Shape`. While new bins are counted, it draws
+   the previous bins at their own edges. Above the bars, the count of rows
+   without a value takes the longest wording that fits beside the axis title or
+   the legend.
 9. [`plot/mod.rs`](../crates/app/src/plot/mod.rs) builds the frame that the
    plots and the histogram share: the header with its title, zoom, full-view and
    **Zoom** tool buttons, the drawing area and its mouse listeners.
@@ -205,9 +207,9 @@ selection, in the order saved, then the current selection. The current selection
 is left out when it is empty or when **Solo la selección** shows exactly it.
 Each layer holds a name, an `Ink` and its rows as a shared mask. `relayer` runs
 on every change to the selection, the saved selections or the filter. It bumps
-the generation, so both plots shade the selection again and the histogram counts
-it again, and it asks for the statistics of each layer. The plots and the
-histogram draw only the current selection; the layers reach the column list.
+the generation, so both plots shade every layer again and the histogram counts
+each again, and it asks for the statistics of each layer. Every layer reaches
+the plots, the histogram and the column list in its `Ink`'s colour.
 
 [`summary.rs`](../crates/app/src/document/summary.rs) keeps those statistics,
 keyed by the mask's `Arc` pointer. A mask already summarised is not counted
@@ -421,7 +423,7 @@ flowchart LR
    stem is the whole name of a table without a file.
 3. For a plot, [`Sketch::new`](../crates/app/src/plot/figure.rs) takes, on the
    UI thread, the pane's title, its series or values, its view, its bin settings
-   and the selection, all shared through `Arc`. `Sketch::draw` runs on the
+   and the layers, all shared through `Arc`. `Sketch::draw` runs on the
    background thread. It shades a density image at the figure's pixel size or
    counts the histogram's bins, then fills a
    [`Figure`](../crates/core/src/figure/mod.rs) with the same ticks, axis

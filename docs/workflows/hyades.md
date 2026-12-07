@@ -54,9 +54,11 @@ velocity. This follows the Hyades example in Mark Taylor's TOPCAT tutorial.
 ## Result
 
 About 310 stars are selected. Their parallax has a mean near 20.9 mas and a
-median near 21.0 mas, so the cluster is about 48 pc away. The 1582 field stars
-that pass the filter have a parallax standard deviation near 10.8 mas, four
-times the cluster's 2.7 mas.
+median near 21.0 mas, so the cluster is about 48 pc away. In the
+colour-magnitude diagram the cluster is a narrow main sequence in one colour,
+and the field stars spread round it in another. The 1582 field stars that pass
+the filter have a parallax standard deviation near 10.8 mas, four times the
+cluster's 2.7 mas.
 
 The `hyades` selection's Galactic velocity relative to the Sun has medians near
 U = −42, V = −19 and W = −1 km/s. The means are near −40, −19 and −0.5 km/s,
