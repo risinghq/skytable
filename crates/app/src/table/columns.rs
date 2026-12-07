@@ -19,15 +19,13 @@ pub fn columns(doc: &Entity<Document>, cx: &App) -> AnyElement {
     let selecting = !document.selection.is_empty();
 
     let header = line(
-        cell(NAME, text::COLUMN)
-            .flex_1()
-            .min_w(NAME)
-            .justify_start(),
+        cell(NAME, text::COLUMN).flex_1().min_w(NAME).text_left(),
         [
-            cell(UNIT, text::UNIT).justify_start(),
+            cell(UNIT, text::UNIT).text_left(),
             cell(NUMBER, text::MIN),
             cell(NUMBER, text::MAX),
             cell(NUMBER, text::MEAN),
+            cell(NUMBER, text::STD_DEV),
             cell(NUMBER, text::MEDIAN),
             cell(MISSING, text::MISSING_COUNT),
         ],
@@ -56,9 +54,9 @@ pub fn columns(doc: &Entity<Document>, cx: &App) -> AnyElement {
                         cell(NAME, column.name.clone())
                             .flex_1()
                             .min_w(NAME)
-                            .justify_start()
+                            .text_left()
                             .font_weight(FontWeight::SEMIBOLD),
-                        figures(cell(UNIT, unit).justify_start(), all),
+                        figures(cell(UNIT, unit).text_left(), all),
                     )
                     .h(theme::ROW);
 
@@ -66,7 +64,7 @@ pub fn columns(doc: &Entity<Document>, cx: &App) -> AnyElement {
                         let label = cell(NAME, text::SELECTED_ROWS)
                             .flex_1()
                             .min_w(NAME)
-                            .justify_start()
+                            .text_left()
                             .pl(px(16.0))
                             .text_color(theme::accent());
                         let stats = selected.as_ref().and_then(|stats| stats.get(index));
@@ -121,7 +119,7 @@ pub fn columns(doc: &Entity<Document>, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-fn figures(unit: Div, stats: &Stats) -> [Div; 6] {
+fn figures(unit: Div, stats: &Stats) -> [Div; 7] {
     let number = |value: f64| rounded(value).unwrap_or_else(|| text::MISSING.into());
 
     [
@@ -129,6 +127,7 @@ fn figures(unit: Div, stats: &Stats) -> [Div; 6] {
         cell(NUMBER, number(stats.min)),
         cell(NUMBER, number(stats.max)),
         cell(NUMBER, number(stats.mean)),
+        cell(NUMBER, number(stats.std_dev)),
         cell(NUMBER, number(stats.median)),
         cell(MISSING, text::count(stats.missing)).when(stats.missing > 0, |cell| {
             cell.text_color(theme::warning_ink())
@@ -148,9 +147,8 @@ fn line<const N: usize>(name: Div, rest: [Div; N]) -> Div {
 
 fn cell(width: Pixels, content: impl Into<SharedString>) -> Div {
     div()
-        .flex()
         .flex_none()
-        .justify_end()
+        .text_right()
         .w(width)
         .min_w_0()
         .overflow_hidden()

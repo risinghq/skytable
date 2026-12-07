@@ -205,6 +205,7 @@ pub const MIN: &str = "Mín.";
 pub const MAX: &str = "Máx.";
 pub const MEAN: &str = "Media";
 pub const MEDIAN: &str = "Mediana";
+pub const STD_DEV: &str = "Desv. típ.";
 pub const MISSING_COUNT: &str = "Vacíos";
 pub const SELECTED_ROWS: &str = "Selección";
 pub const COMPUTING: &str = "calculando…";

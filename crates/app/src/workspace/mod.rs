@@ -83,7 +83,7 @@ impl Default for Sizes {
         Self {
             sidebar: 240.0,
             plots: 380.0,
-            columns: 560.0,
+            columns: 624.0,
         }
     }
 }
