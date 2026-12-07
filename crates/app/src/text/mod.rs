@@ -10,6 +10,8 @@ use skytable_core::fits::ReadError;
 use skytable_core::plot::{Axes, Diagram, diagram};
 use skytable_core::table::Table;
 
+use crate::document::Which;
+
 pub use archive::*;
 pub use crossmatch::*;
 pub use export::*;
@@ -87,6 +89,27 @@ pub fn column_choice(axis: &str, column: &str) -> String {
     format!("{axis}: {column}. Elegir otra columna")
 }
 
+pub fn axis_letter(which: Which) -> &'static str {
+    match which {
+        Which::X => "X",
+        Which::Y => "Y",
+    }
+}
+
+pub fn range_bound(bound: &str, which: Which) -> String {
+    format!("{bound} de {}", axis_letter(which))
+}
+
+pub fn range_error(which: Which, error: &str) -> String {
+    format!("{}: {error}", axis_letter(which))
+}
+
+pub fn fit_summary(mean: f64, sigma: f64) -> String {
+    let decimals = (2 - sigma.log10().floor() as i32).clamp(0, 12) as usize;
+
+    format!("μ = {mean:.decimals$} · σ = {sigma:.decimals$}")
+}
+
 pub fn invert(axis: &str) -> String {
     format!("Invertir el {}", axis.to_lowercase())
 }
@@ -149,7 +172,9 @@ pub const TRUNCATED: &str = "La consulta llegó a su límite de filas, así que 
 pub const ZOOM_IN: &str = "Acercar";
 pub const ZOOM_OUT: &str = "Alejar";
 pub const FULL_VIEW: &str = "Vista completa";
-pub const PLOT_HELP: &str = "Arrastre con el botón izquierdo para dibujar un lazo, con el derecho para desplazar, y use la rueda para acercar.";
+pub const ZOOM_TOOL: &str = "Zoom";
+pub const ZOOM_TOOL_HELP: &str = "Con Zoom activo, arrastre un rectángulo para acercarse a él. Sin Zoom, arrastre con Mayús pulsada.";
+pub const PLOT_HELP: &str = "Arrastre con el botón izquierdo para dibujar un lazo, con Mayús para acercarse a un rectángulo y con el derecho para desplazar. Use la rueda para acercar y haga doble clic para ver todas las filas.";
 pub const NO_PLOT: &str = "La tabla no tiene columnas numéricas para dibujar.";
 
 pub const AXIS_X: &str = "Eje X";
@@ -157,8 +182,23 @@ pub const AXIS_Y: &str = "Eje Y";
 pub const RESTORE_AXES: &str = "Restablecer ejes";
 
 pub const HISTOGRAM: &str = "Histograma";
-pub const HISTOGRAM_HELP: &str = "Arrastre con el botón izquierdo para seleccionar un intervalo, con el derecho para desplazar, y use la rueda para acercar.";
+pub const HISTOGRAM_HELP: &str = "Arrastre con el botón izquierdo para seleccionar un intervalo, con Mayús para acercarse a él y con el derecho para desplazar. Use la rueda para acercar y haga doble clic para ver todas las filas.";
 pub const COUNT_AXIS: &str = "Filas";
+pub const NORMAL_AXIS: &str = "Fracción del máximo";
+pub const NORMALISE: &str = "Normalizar";
+pub const FIT: &str = "Ajuste gaussiano";
+pub const FIT_METHOD: &str = "Mínimos cuadrados sobre los recuentos de los intervalos visibles.";
+pub const FIT_METHOD_SELECTED: &str =
+    "Mínimos cuadrados sobre los recuentos de la selección en los intervalos visibles.";
+pub const NO_FIT: &str = "Sin ajuste: hacen falta tres intervalos con filas";
+
+pub const AXIS_RANGE: &str = "Rango de los ejes";
+pub const LOWEST: &str = "Mínimo";
+pub const HIGHEST: &str = "Máximo";
+pub const RANGE_HINT: &str = "La primera vista va del percentil 0,1 al 99,9; Vista completa lo muestra todo. Pulse Intro para aplicar.";
+pub const RANGE_NOT_NUMBER: &str = "Escriba un número, como 12.5 o -3e4.";
+pub const RANGE_ORDER: &str = "El mínimo debe ser menor que el máximo.";
+pub const AUTOSCALE: &str = "Escala automática";
 pub const ALL_ROWS: &str = "Todas";
 pub const BINS: &str = "Intervalos";
 pub const FEWER_BINS: &str = "Menos intervalos";

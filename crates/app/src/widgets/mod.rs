@@ -58,6 +58,33 @@ pub fn icon_button(
         .child(glyph)
 }
 
+pub fn toggle_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+) -> Stateful<Div> {
+    let label = label.into();
+    let toggled = if on { Toggled::True } else { Toggled::False };
+
+    control(id, label.clone())
+        .aria_toggled(toggled)
+        .px(px(12.0))
+        .map(|button| {
+            if on {
+                button
+                    .bg(theme::accent_soft())
+                    .border_color(theme::accent())
+                    .text_color(theme::accent())
+            } else {
+                button
+                    .bg(theme::neutral(1))
+                    .border_color(theme::neutral(6))
+                    .hover(|style| style.bg(theme::neutral(3)))
+            }
+        })
+        .child(label)
+}
+
 pub fn disabled(element: Stateful<Div>, reason: impl Into<SharedString>) -> Stateful<Div> {
     element
         .opacity(0.5)

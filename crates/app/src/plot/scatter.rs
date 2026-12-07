@@ -18,7 +18,9 @@ pub fn paint(
         (f32::from(area.size.height) * scale).round().max(1.0) as u32,
     );
 
-    doc.update(cx, |document, cx| document.want_raster(index, pixels, cx));
+    doc.update(cx, |document, cx| {
+        document.want_raster(index, pixels, super::dot(scale), cx)
+    });
 
     let plot = &doc.read(cx).plots[index];
     let series = plot.series.clone();

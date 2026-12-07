@@ -8,9 +8,9 @@ use super::Workspace;
 use super::menu::{Entry, Field, Picker};
 use super::panel::{label, panel};
 
-use crate::document::{BINS, Document, Which};
+use crate::document::{BINS, Document, Pane, Which};
 use crate::widgets::{button, checkbox, icon_button};
-use crate::{text, theme};
+use crate::{plot, text, theme};
 
 pub fn render(
     workspace: &Workspace,
@@ -97,7 +97,15 @@ fn section(
         ))
         .child(axis(Which::X))
         .child(axis(Which::Y))
-        .child(div().flex().child(restore))
+        .child(workspace.ranges.render(Pane::Plot(plot)))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(8.0))
+                .child(plot::autoscale(doc, Pane::Plot(plot)))
+                .child(restore),
+        )
         .into_any_element()
 }
 
@@ -112,6 +120,9 @@ fn histogram_section(
         return div().into_any_element();
     };
     let (column, bins, log) = (state.column, state.bins, state.log);
+    let (normal, fit) = (state.normal, state.fit);
+    let fitted = state.current().map(|binned| binned.fit);
+    let selecting = !document.selection.is_empty();
     let title = text::histogram_title(&data.table.columns()[column].name);
 
     let step = |by: isize| {
@@ -159,6 +170,49 @@ fn histogram_section(
         )
     };
 
+    let normalise = {
+        let doc = doc.clone();
+
+        checkbox("normalise", text::NORMALISE, normal)
+            .debug_selector(|| "normalise".into())
+            .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                doc.update(cx, |document, cx| document.set_normal(!normal, cx));
+            })
+    };
+
+    let gaussian = {
+        let doc = doc.clone();
+
+        checkbox("gaussian-fit", text::FIT, fit)
+            .debug_selector(|| "gaussian-fit".into())
+            .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                doc.update(cx, |document, cx| document.set_fit(!fit, cx));
+            })
+    };
+
+    let readout = fit.then(|| {
+        let method = if selecting {
+            text::FIT_METHOD_SELECTED
+        } else {
+            text::FIT_METHOD
+        };
+        let result = match fitted {
+            Some(Some(curve)) => text::fit_summary(curve.mean, curve.sigma),
+            Some(None) => text::NO_FIT.into(),
+            None => text::COMPUTING.into(),
+        };
+
+        div()
+            .id("fit-result")
+            .debug_selector(|| "fit-result".into())
+            .role(Role::Status)
+            .flex()
+            .flex_col()
+            .text_size(theme::TEXT_SMALL)
+            .child(div().text_color(theme::fit_ink()).child(result))
+            .child(div().text_color(theme::neutral(11)).child(method))
+    });
+
     let restore = {
         let doc = doc.clone();
 
@@ -180,7 +234,18 @@ fn histogram_section(
         )
         .child(stepper)
         .child(logarithmic)
-        .child(div().flex().child(restore))
+        .child(normalise)
+        .child(gaussian)
+        .children(readout)
+        .child(workspace.ranges.render(Pane::Histogram))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(8.0))
+                .child(plot::autoscale(doc, Pane::Histogram))
+                .child(restore),
+        )
         .into_any_element()
 }
 

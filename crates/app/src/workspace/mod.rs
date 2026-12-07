@@ -15,6 +15,7 @@ pub use menu::bindings;
 mod tests;
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::prelude::FluentBuilder;
@@ -28,7 +29,7 @@ use rfd::AsyncFileDialog;
 use skytable_archive::Client;
 
 use crate::document::{self, Document, Pane, Retired};
-use crate::plot::{self, Panning};
+use crate::plot::{self, Pointer, Ranges};
 use crate::table::{self, Grid};
 use crate::widgets::{Submit, TextInput, button, icon_button, primary_button, tooltip};
 use crate::{text, theme, timing};
@@ -116,7 +117,8 @@ pub struct Workspace {
     fields: [FocusHandle; menu::FIELDS],
     name: Entity<TextInput>,
     retired: Retired,
-    panning: [Panning; PANES.len()],
+    pointers: [Rc<Pointer>; PANES.len()],
+    ranges: Ranges,
     grid: Grid,
     _subscriptions: Vec<Subscription>,
 }
@@ -140,6 +142,13 @@ impl Workspace {
         subscriptions.extend(crossmatched);
         subscriptions.push(submitted);
 
+        let ranges = Ranges::new(&PANES, cx);
+        subscriptions.extend(ranges.inputs().into_iter().map(|(slot, input)| {
+            cx.subscribe(&input, move |this: &mut Self, _, _: &Submit, cx| {
+                this.apply_range(slot, cx);
+            })
+        }));
+
         let mut workspace = Self {
             focus,
             tables: Vec::new(),
@@ -157,7 +166,8 @@ impl Workspace {
             fields: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             name,
             retired: Retired::default(),
-            panning: Default::default(),
+            pointers: Default::default(),
+            ranges,
             grid: Grid::new(cx),
             _subscriptions: subscriptions,
         };
@@ -248,6 +258,7 @@ impl Workspace {
     fn add(&mut self, doc: Entity<Document>, window: &mut Window, cx: &mut Context<Self>) {
         let observer = cx.observe(&doc, |this, _, cx| {
             this.sync_names(cx);
+            this.sync_ranges(cx);
             cx.notify();
         });
 
@@ -263,6 +274,8 @@ impl Workspace {
         self.menu = None;
         self.name.update(cx, |name, cx| name.clear(cx));
         self.reset_expressions(cx);
+        self.ranges.forget();
+        self.sync_ranges(cx);
 
         let title = match self.document() {
             Some(doc) => format!("{} — {TITLE}", doc.read(cx).data.name),
@@ -286,6 +299,19 @@ impl Workspace {
             self.active.min(self.tables.len().saturating_sub(1))
         };
         self.activate(active, window, cx);
+    }
+
+    fn sync_ranges(&mut self, cx: &mut Context<Self>) {
+        if let Some(doc) = self.document().cloned() {
+            self.ranges.sync(&doc, cx);
+        }
+    }
+
+    fn apply_range(&mut self, slot: usize, cx: &mut Context<Self>) {
+        if let Some(doc) = self.document().cloned() {
+            self.ranges.apply(slot, &doc, cx);
+            cx.notify();
+        }
     }
 
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -362,12 +388,12 @@ impl Workspace {
             .min_h(px(SHORTEST_PLOTS))
             .gap(GAP)
             .h(px(self.sizes.plots))
-            .children(PANES.iter().zip(&self.panning).map(|(&pane, panning)| {
+            .children(PANES.iter().zip(&self.pointers).map(|(&pane, pointer)| {
                 div()
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .child(plot::pane(doc, pane, panning, cx))
+                    .child(plot::pane(doc, pane, pointer, cx))
             }));
 
         let lower = div()

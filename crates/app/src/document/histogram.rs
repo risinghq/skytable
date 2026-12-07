@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{AppContext, Context};
-use skytable_core::plot::{Histogram, Scale};
+use skytable_core::plot::{Gaussian, Histogram, Scale};
 
 use super::{Document, Values};
 use crate::timing;
@@ -21,6 +21,7 @@ pub struct BinsKey {
 pub struct Binned {
     pub key: BinsKey,
     pub histogram: Histogram,
+    pub fit: Option<Gaussian>,
 }
 
 pub struct HistogramPlot {
@@ -29,6 +30,8 @@ pub struct HistogramPlot {
     pub values: Option<Arc<Values>>,
     pub bins: usize,
     pub log: bool,
+    pub normal: bool,
+    pub fit: bool,
     pub view: Scale,
     pub binned: Option<Binned>,
     pub range: Option<(f64, f64)>,
@@ -41,10 +44,12 @@ impl HistogramPlot {
         Self {
             column: values.column,
             defaults: values.column,
-            view: values.fit,
+            view: values.central,
             values: Some(Arc::new(values)),
             bins: DEFAULT_BINS,
             log: false,
+            normal: false,
+            fit: false,
             binned: None,
             range: None,
             pending: false,
@@ -53,7 +58,7 @@ impl HistogramPlot {
     }
 
     pub fn full(&self) -> Option<Scale> {
-        self.values.as_ref().map(|values| values.fit)
+        self.values.as_ref().map(|values| values.full)
     }
 
     pub fn current(&self) -> Option<&Binned> {
@@ -82,7 +87,7 @@ impl Document {
             .as_ref()
             .filter(|values| values.shows(column, revision))
         {
-            state.view = values.fit;
+            state.view = values.central;
             return;
         }
 
@@ -114,9 +119,9 @@ impl Document {
                 let same = state
                     .values
                     .as_ref()
-                    .is_some_and(|old| old.fit == values.fit);
+                    .is_some_and(|old| old.full == values.full);
                 if !(keep_view && same) {
-                    state.view = values.fit;
+                    state.view = values.central;
                 }
 
                 state.values = Some(Arc::new(values));
@@ -156,6 +161,8 @@ impl Document {
 
         state.bins = DEFAULT_BINS;
         state.log = false;
+        state.normal = false;
+        state.fit = false;
 
         let defaults = state.defaults;
         self.set_histogram_column(defaults, cx);
@@ -196,15 +203,25 @@ impl Document {
                 key.bins,
                 &selection,
             );
+            let fitted = if selection.is_empty() {
+                histogram.all()
+            } else {
+                histogram.selected()
+            };
+            let fit = histogram.gaussian(fitted);
 
             timing::report(format_args!(
-                "histogram of {} rows in {} bins, {} selected, on a background thread: {:.1} ms",
+                "histogram of {} rows in {} bins, {} selected, with its fit, on a background thread: {:.1} ms",
                 values.values.len(),
                 key.bins,
                 selection.count(),
                 timing::ms(start.elapsed()),
             ));
-            Binned { key, histogram }
+            Binned {
+                key,
+                histogram,
+                fit,
+            }
         });
 
         cx.spawn(async move |this, cx| {

@@ -14,6 +14,7 @@ const NEUTRAL_HUE: f32 = 255.0;
 const ACCENT_HUE: f32 = 262.0;
 const WARNING_HUE: f32 = 80.0;
 const DANGER_HUE: f32 = 27.0;
+const FIT_HUE: f32 = 55.0;
 
 pub const ROW: Pixels = px(24.0);
 pub const CONTROL: Pixels = px(28.0);
@@ -57,6 +58,14 @@ pub fn warning_line() -> Rgba {
 
 pub fn warning_ink() -> Rgba {
     oklch(0.36, 0.07, WARNING_HUE)
+}
+
+pub fn fit() -> Rgba {
+    oklch(0.62, 0.17, FIT_HUE)
+}
+
+pub fn fit_ink() -> Rgba {
+    oklch(0.48, 0.14, FIT_HUE)
 }
 
 pub fn danger() -> Rgba {

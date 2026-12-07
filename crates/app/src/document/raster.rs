@@ -14,12 +14,14 @@ pub struct RasterKey {
     pub series: u64,
     pub view: View,
     pub size: (u32, u32),
+    pub dot: usize,
     pub generation: u64,
 }
 
 impl RasterKey {
     fn same_bins(&self, other: &RasterKey) -> bool {
-        (self.series, self.view, self.size) == (other.series, other.view, other.size)
+        (self.series, self.view, self.size, self.dot)
+            == (other.series, other.view, other.size, other.dot)
     }
 }
 
@@ -45,13 +47,10 @@ pub fn build(
     let (width, height) = (key.size.0 as usize, key.size.1 as usize);
 
     let density = binned.unwrap_or_else(|| {
-        Arc::new(Density::new(
-            &series.x.values,
-            &series.y.values,
-            key.view,
-            width,
-            height,
-        ))
+        Arc::new(
+            Density::new(&series.x.values, &series.y.values, key.view, width, height)
+                .with_dots(key.dot),
+        )
     });
     let binning = start.elapsed();
 

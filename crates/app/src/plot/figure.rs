@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use gpui::Rgba;
-use skytable_core::figure::{Axis, Bar, Body, Colour, Figure, Layout, Style, Swatch, Tick};
-use skytable_core::plot::{Counts, Density, Histogram, Scale, View, shade};
+use skytable_core::figure::{
+    Axis, Bar, Body, Colour, Figure, Layout, Line, Note, Style, Swatch, Tick,
+};
+use skytable_core::plot::{Density, Histogram, Scale, View, shade};
 use skytable_core::select::Selection;
 
 use super::axes::{self, Ruler};
-use super::heading;
-use super::histogram::count_rulers;
+use super::histogram::{CURVE_WIDTH, OUTLINE_WIDTH, Options, Shape};
+use super::{dot, heading};
 use crate::document::{Document, Pane, Series, Values};
 use crate::{text, theme};
 
@@ -26,7 +28,7 @@ enum Kind {
         values: Arc<Values>,
         view: Scale,
         bins: usize,
-        log: bool,
+        options: Options,
     },
 }
 
@@ -51,7 +53,11 @@ impl Sketch {
                     values: state.values.clone()?,
                     view: state.view,
                     bins: state.bins,
-                    log: state.log,
+                    options: Options {
+                        log: state.log,
+                        normal: state.normal,
+                        fit: state.fit,
+                    },
                 }
             }
         };
@@ -81,6 +87,8 @@ impl Sketch {
                 ticks: Vec::new(),
             },
             body: Body::Bars(Vec::new()),
+            lines: Vec::new(),
+            note: None,
             legend: Vec::new(),
             caption: Vec::new(),
             style: style(),
@@ -95,7 +103,8 @@ impl Sketch {
                     view,
                     width as usize,
                     height as usize,
-                );
+                )
+                .with_dots(dot(layout.scale));
                 let selected = density.selected(&self.selection);
 
                 figure.body = Body::Density(shade(
@@ -111,29 +120,53 @@ impl Sketch {
                 values,
                 view,
                 bins,
-                log,
+                options,
             } => {
                 let histogram =
                     Histogram::new(&values.values, view.start, view.end, bins, &self.selection);
-                let counts = Counts::new(histogram.tallest(), log);
                 let selecting = !self.selection.is_empty();
+                let fit = options
+                    .fit
+                    .then(|| {
+                        histogram.gaussian(if selecting {
+                            histogram.selected()
+                        } else {
+                            histogram.all()
+                        })
+                    })
+                    .flatten();
+                let shape = Shape::new(&histogram, fit, view, options, selecting);
 
-                let (all, selected) = if selecting {
-                    (theme::neutral(8), Some(theme::accent()))
-                } else {
-                    (theme::neutral(11), None)
-                };
-                let mut drawn = bars(view, &histogram, counts, histogram.all(), all);
-                if let Some(colour) = selected {
-                    drawn.extend(bars(view, &histogram, counts, histogram.selected(), colour));
-                }
-
-                figure.body = Body::Bars(drawn);
-                figure.x = axis(&values.label, axes::rulers(view, x_target, &values));
-                figure.y = axis(
-                    if selecting { "" } else { text::COUNT_AXIS },
-                    count_rulers(counts, y_target),
+                figure.body = Body::Bars(
+                    shape
+                        .blocks
+                        .iter()
+                        .map(|block| Bar {
+                            from: block.from,
+                            to: block.to,
+                            height: block.height,
+                            colour: bytes(block.colour),
+                        })
+                        .collect(),
                 );
+                figure.lines = [
+                    (&shape.outline, OUTLINE_WIDTH, theme::neutral(11)),
+                    (&shape.curve, CURVE_WIDTH, theme::fit()),
+                ]
+                .into_iter()
+                .filter(|(points, _, _)| !points.is_empty())
+                .map(|(points, width, colour)| Line {
+                    points: points.clone(),
+                    width,
+                    colour: bytes(colour),
+                })
+                .collect();
+                figure.note = shape.note.clone().map(|text| Note {
+                    text,
+                    colour: bytes(theme::fit_ink()),
+                });
+                figure.x = axis(&values.label, axes::rulers(view, x_target, &values));
+                figure.y = axis(shape.count_title(selecting), shape.rulers(y_target));
 
                 if selecting {
                     figure.legend = vec![
@@ -163,26 +196,6 @@ fn axis(title: &str, rulers: Vec<Ruler>) -> Axis {
             })
             .collect(),
     }
-}
-
-fn bars(
-    view: Scale,
-    histogram: &Histogram,
-    counts: Counts,
-    heights: &[u32],
-    colour: Rgba,
-) -> Vec<Bar> {
-    heights
-        .iter()
-        .enumerate()
-        .filter(|&(_, &count)| count > 0)
-        .map(|(bin, &count)| Bar {
-            from: view.fraction(histogram.edge(bin)),
-            to: view.fraction(histogram.edge(bin + 1)),
-            height: counts.height(f64::from(count)),
-            colour: bytes(colour),
-        })
-        .collect()
 }
 
 fn swatch(colour: Rgba, label: &str) -> Swatch {

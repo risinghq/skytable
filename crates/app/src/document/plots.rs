@@ -22,7 +22,7 @@ impl Plot {
         Self {
             axes,
             defaults: axes,
-            view: series.full(axes),
+            view: series.central(axes),
             series: Some(Arc::new(series)),
             raster: None,
             lasso: Vec::new(),
@@ -80,7 +80,7 @@ impl Document {
 
         if let Some(series) = drawn {
             state.request += 1;
-            state.view = series.full(axes);
+            state.view = series.central(axes);
             return;
         }
         if building {
@@ -114,7 +114,7 @@ impl Document {
                     .as_ref()
                     .is_some_and(|old| old.full(state.axes) == full);
                 if !(keep_view && same) {
-                    state.view = full;
+                    state.view = series.central(state.axes);
                 }
 
                 state.series = Some(Arc::new(series));
@@ -144,7 +144,13 @@ impl Document {
         cx.notify();
     }
 
-    pub fn want_raster(&mut self, plot: usize, size: (u32, u32), cx: &mut Context<Self>) {
+    pub fn want_raster(
+        &mut self,
+        plot: usize,
+        size: (u32, u32),
+        dot: usize,
+        cx: &mut Context<Self>,
+    ) {
         let generation = self.generation;
         let selection = self.selection.clone();
         let Some(state) = self.plots.get_mut(plot) else {
@@ -158,6 +164,7 @@ impl Document {
             series: series.id,
             view: state.view,
             size,
+            dot,
             generation,
         };
         let current = state

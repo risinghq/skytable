@@ -1,24 +1,27 @@
 mod axes;
 mod figure;
 mod histogram;
+mod range;
 mod scatter;
+mod view;
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, Bounds, ClickEvent, CursorStyle, DispatchPhase, ElementId, Entity, FontWeight,
-    Hitbox, HitboxBehavior, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Role, ScrollEvent,
-    StatefulInteractiveElement, Styled, Window, canvas, div, fill, point, px,
+    AnyElement, App, BorderStyle, Bounds, ClickEvent, CursorStyle, DispatchPhase, ElementId,
+    Entity, FontWeight, Hitbox, HitboxBehavior, InteractiveElement, IntoElement, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Role, ScrollEvent,
+    StatefulInteractiveElement, Styled, Window, canvas, div, fill, outline, point, px,
 };
 use skytable_core::figure::INSET;
 
 pub use figure::Sketch;
+pub use range::{Ranges, autoscale};
 
 use crate::document::{Document, Fraction, Pane, Stroke};
-use crate::widgets::{button, icon_button, tooltip};
+use crate::widgets::{button, icon_button, toggle_button, tooltip};
 use crate::{text, theme, timing};
 
 const LEFT: Pixels = px(INSET.left);
@@ -29,8 +32,27 @@ const BOTTOM: Pixels = px(INSET.bottom);
 const ZOOM_STEP: f64 = 1.5;
 const WHEEL_LINE: Pixels = px(20.0);
 const WHEEL_DOUBLING: f32 = 200.0;
+const SMALLEST_BOX: Pixels = px(4.0);
+const BOX_TINT: f32 = 0.12;
+const HEADER_BUTTON_PADDING: Pixels = px(8.0);
 
-pub type Panning = Rc<Cell<Option<Point<Pixels>>>>;
+#[derive(Default)]
+pub struct Pointer {
+    panning: Cell<Option<Point<Pixels>>>,
+    press: Cell<Option<Press>>,
+    zoom_tool: Cell<bool>,
+}
+
+#[derive(Clone, Copy)]
+enum Press {
+    Click(Point<Pixels>),
+    Stroke,
+    Box(Point<Pixels>, Point<Pixels>),
+}
+
+pub fn dot(scale: f32) -> usize {
+    scale.round().max(1.0) as usize
+}
 
 struct Heading {
     title: String,
@@ -76,7 +98,7 @@ fn selector(name: &'static str, pane: Pane) -> String {
     }
 }
 
-pub fn pane(doc: &Entity<Document>, pane: Pane, panning: &Panning, cx: &App) -> AnyElement {
+pub fn pane(doc: &Entity<Document>, pane: Pane, pointer: &Rc<Pointer>, cx: &App) -> AnyElement {
     let Some(heading) = heading(doc.read(cx), pane) else {
         return div()
             .p(px(16.0))
@@ -99,6 +121,15 @@ pub fn pane(doc: &Entity<Document>, pane: Pane, panning: &Panning, cx: &App) -> 
 
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
             doc.update(cx, |document, cx| document.reset_view(pane, cx));
+        }
+    };
+    let zoom_tool = pointer.zoom_tool.get();
+    let toggle_tool = {
+        let pointer = pointer.clone();
+
+        move |_: &ClickEvent, window: &mut Window, _: &mut App| {
+            pointer.zoom_tool.set(!pointer.zoom_tool.get());
+            window.refresh();
         }
     };
 
@@ -129,19 +160,27 @@ pub fn pane(doc: &Entity<Document>, pane: Pane, panning: &Panning, cx: &App) -> 
         )
         .child(icon_button(id("zoom-in", pane), "+", text::ZOOM_IN).on_click(zoom(ZOOM_STEP)))
         .child(
+            toggle_button(id("zoom-tool", pane), text::ZOOM_TOOL, zoom_tool)
+                .px(HEADER_BUTTON_PADDING)
+                .debug_selector(move || selector("zoom-tool", pane))
+                .tooltip(tooltip(text::ZOOM_TOOL_HELP))
+                .on_click(toggle_tool),
+        )
+        .child(
             button(id("full-view", pane), text::FULL_VIEW)
+                .px(HEADER_BUTTON_PADDING)
                 .debug_selector(move || selector("full-view", pane))
                 .on_click(full),
         );
 
     let drawing = {
         let doc = doc.clone();
-        let panning = panning.clone();
+        let pointer = pointer.clone();
 
         canvas(
             |bounds, window, _| window.insert_hitbox(inset(bounds), HitboxBehavior::Normal),
             move |_, hitbox, window, cx| {
-                paint(&doc, pane, &panning, &hitbox, window, cx);
+                paint(&doc, pane, &pointer, &hitbox, window, cx);
             },
         )
         .size_full()
@@ -179,7 +218,7 @@ pub fn pane(doc: &Entity<Document>, pane: Pane, panning: &Panning, cx: &App) -> 
 fn paint(
     doc: &Entity<Document>,
     pane: Pane,
-    panning: &Panning,
+    pointer: &Rc<Pointer>,
     hitbox: &Hitbox,
     window: &mut Window,
     cx: &mut App,
@@ -194,13 +233,17 @@ fn paint(
         Pane::Histogram => histogram::paint(doc, area, window, cx),
     }
 
-    let cursor = if panning.get().is_some() {
+    if let Some(Press::Box(from, to)) = pointer.press.get() {
+        paint_box(zoom_box(area, pane, (from, to)), window);
+    }
+
+    let cursor = if pointer.panning.get().is_some() {
         CursorStyle::ClosedHand
     } else {
         CursorStyle::Crosshair
     };
     window.set_cursor_style(cursor, hitbox);
-    listen(doc.clone(), pane, hitbox.clone(), panning.clone(), window);
+    listen(doc.clone(), pane, hitbox.clone(), pointer.clone(), window);
 
     let painted = match pane {
         Pane::Plot(index) => format!("plot {index}"),
@@ -226,11 +269,50 @@ pub fn fraction(area: Bounds<Pixels>, at: Point<Pixels>) -> Fraction {
     (f64::from(fx.clamp(0.0, 1.0)), f64::from(fy.clamp(0.0, 1.0)))
 }
 
+fn zoom_box(
+    area: Bounds<Pixels>,
+    pane: Pane,
+    (from, to): (Point<Pixels>, Point<Pixels>),
+) -> Bounds<Pixels> {
+    let clamp = |at: Point<Pixels>| {
+        point(
+            at.x.clamp(area.left(), area.right()),
+            at.y.clamp(area.top(), area.bottom()),
+        )
+    };
+    let (from, to) = (clamp(from), clamp(to));
+
+    match pane {
+        Pane::Plot(_) => Bounds::from_corners(
+            point(from.x.min(to.x), from.y.min(to.y)),
+            point(from.x.max(to.x), from.y.max(to.y)),
+        ),
+        Pane::Histogram => Bounds::from_corners(
+            point(from.x.min(to.x), area.top()),
+            point(from.x.max(to.x), area.bottom()),
+        ),
+    }
+}
+
+fn moved(from: Point<Pixels>, to: Point<Pixels>) -> bool {
+    (to.x - from.x).abs().max((to.y - from.y).abs()) >= SMALLEST_BOX
+}
+
+fn paint_box(zone: Bounds<Pixels>, window: &mut Window) {
+    let tint = gpui::Rgba {
+        a: BOX_TINT,
+        ..theme::accent()
+    };
+
+    window.paint_quad(fill(zone, tint));
+    window.paint_quad(outline(zone, theme::accent(), BorderStyle::Dashed));
+}
+
 fn listen(
     doc: Entity<Document>,
     pane: Pane,
     hitbox: Hitbox,
-    panning: Panning,
+    pointer: Rc<Pointer>,
     window: &mut Window,
 ) {
     let area = hitbox.bounds;
@@ -238,7 +320,7 @@ fn listen(
     window.on_mouse_event({
         let doc = doc.clone();
         let hitbox = hitbox.clone();
-        let panning = panning.clone();
+        let pointer = pointer.clone();
 
         move |event: &MouseDownEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble || !hitbox.is_hovered(window) {
@@ -246,11 +328,19 @@ fn listen(
             }
 
             match event.button {
-                MouseButton::Left => doc.update(cx, |document, cx| {
-                    document.stroke(pane, Stroke::Begin(fraction(area, event.position)), cx);
-                }),
+                MouseButton::Left if event.click_count >= 2 => {
+                    pointer.press.set(None);
+                    doc.update(cx, |document, cx| document.reset_view(pane, cx));
+                }
+                MouseButton::Left if event.modifiers.shift || pointer.zoom_tool.get() => {
+                    pointer
+                        .press
+                        .set(Some(Press::Box(event.position, event.position)));
+                    window.refresh();
+                }
+                MouseButton::Left => pointer.press.set(Some(Press::Click(event.position))),
                 MouseButton::Right | MouseButton::Middle => {
-                    panning.set(Some(event.position));
+                    pointer.panning.set(Some(event.position));
                     window.refresh();
                 }
                 _ => {}
@@ -260,19 +350,37 @@ fn listen(
 
     window.on_mouse_event({
         let doc = doc.clone();
-        let panning = panning.clone();
+        let pointer = pointer.clone();
 
-        move |event: &MouseMoveEvent, phase, _, cx| {
+        move |event: &MouseMoveEvent, phase, window, cx| {
             if phase != DispatchPhase::Bubble {
                 return;
             }
 
             match event.pressed_button {
-                Some(MouseButton::Left) => doc.update(cx, |document, cx| {
-                    document.stroke(pane, Stroke::Extend(fraction(area, event.position)), cx);
-                }),
+                Some(MouseButton::Left) => match pointer.press.get() {
+                    Some(Press::Box(from, _)) => {
+                        pointer.press.set(Some(Press::Box(from, event.position)));
+                        window.refresh();
+                    }
+                    Some(Press::Click(from)) if moved(from, event.position) => {
+                        pointer.press.set(Some(Press::Stroke));
+                        doc.update(cx, |document, cx| {
+                            document.stroke(pane, Stroke::Begin(fraction(area, from)), cx);
+                            document.stroke(
+                                pane,
+                                Stroke::Extend(fraction(area, event.position)),
+                                cx,
+                            );
+                        });
+                    }
+                    Some(Press::Stroke) => doc.update(cx, |document, cx| {
+                        document.stroke(pane, Stroke::Extend(fraction(area, event.position)), cx);
+                    }),
+                    Some(Press::Click(_)) | None => {}
+                },
                 Some(MouseButton::Right | MouseButton::Middle) => {
-                    let Some(from) = panning.get() else {
+                    let Some(from) = pointer.panning.get() else {
                         return;
                     };
                     let by = (
@@ -280,7 +388,7 @@ fn listen(
                         f64::from((event.position.y - from.y) / area.size.height),
                     );
 
-                    panning.set(Some(event.position));
+                    pointer.panning.set(Some(event.position));
                     doc.update(cx, |document, cx| document.pan(pane, by, cx));
                 }
                 _ => {}
@@ -299,9 +407,32 @@ fn listen(
             match event.button {
                 MouseButton::Left => {
                     timing::drag_ended();
-                    doc.update(cx, |document, cx| document.stroke(pane, Stroke::End, cx));
+
+                    match pointer.press.take() {
+                        Some(Press::Box(from, _)) => {
+                            let zone = zoom_box(area, pane, (from, event.position));
+                            let tall =
+                                matches!(pane, Pane::Histogram) || zone.size.height >= SMALLEST_BOX;
+
+                            if zone.size.width >= SMALLEST_BOX && tall {
+                                doc.update(cx, |document, cx| {
+                                    document.zoom_to(
+                                        pane,
+                                        fraction(area, zone.origin),
+                                        fraction(area, zone.bottom_right()),
+                                        cx,
+                                    );
+                                });
+                            }
+                            window.refresh();
+                        }
+                        Some(Press::Stroke) => {
+                            doc.update(cx, |document, cx| document.stroke(pane, Stroke::End, cx));
+                        }
+                        Some(Press::Click(_)) | None => {}
+                    }
                 }
-                MouseButton::Right | MouseButton::Middle if panning.take().is_some() => {
+                MouseButton::Right | MouseButton::Middle if pointer.panning.take().is_some() => {
                     window.refresh();
                 }
                 _ => {}

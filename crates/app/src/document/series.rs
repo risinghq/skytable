@@ -23,7 +23,8 @@ pub struct Values {
     pub hidden: usize,
     pub label: String,
     pub period: Option<f64>,
-    pub fit: Scale,
+    pub full: Scale,
+    pub central: Scale,
 }
 
 impl Values {
@@ -47,7 +48,8 @@ impl Values {
         let values = period
             .and_then(|period| unwrap(&plain, period))
             .unwrap_or(plain);
-        let fit = Scale::fit(&values);
+        let full = Scale::fit(&values);
+        let central = Scale::fit_central(&values);
 
         Self {
             id: next_id(),
@@ -57,7 +59,8 @@ impl Values {
             hidden,
             label: from.label(),
             period,
-            fit,
+            full,
+            central,
         }
     }
 
@@ -86,18 +89,18 @@ impl Series {
     }
 
     pub fn full(&self, axes: Axes) -> View {
-        let x = if axes.x.inverted {
-            self.x.fit.reversed()
-        } else {
-            self.x.fit
-        };
-        let y = if axes.y.inverted {
-            self.y.fit
-        } else {
-            self.y.fit.reversed()
-        };
+        oriented(axes, self.x.full, self.y.full)
+    }
 
-        View { x, y }
+    pub fn central(&self, axes: Axes) -> View {
+        oriented(axes, self.x.central, self.y.central)
+    }
+}
+
+fn oriented(axes: Axes, x: Scale, y: Scale) -> View {
+    View {
+        x: if axes.x.inverted { x.reversed() } else { x },
+        y: if axes.y.inverted { y } else { y.reversed() },
     }
 }
 

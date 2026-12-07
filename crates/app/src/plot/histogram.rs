@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
-use gpui::{App, Bounds, Entity, Pixels, Rgba, Window, fill, point, px, size};
-use skytable_core::plot::{Counts, Histogram, Scale};
+use gpui::{App, Bounds, Entity, PathBuilder, Pixels, Point, Rgba, Window, fill, point, px, size};
+use skytable_core::plot::{Counts, Gaussian, Histogram, Scale};
+use skytable_core::table::rounded;
 
 use super::axes::{self, Anchor, Axis, Ruler};
 use crate::document::{Document, Values};
@@ -12,12 +13,168 @@ const CAPTION: Pixels = px(22.0);
 const SWATCH: Pixels = px(8.0);
 const SWATCH_GAP: Pixels = px(4.0);
 const LEGEND_GAP: Pixels = px(12.0);
+const NOTE_INSET: Pixels = px(6.0);
+pub(super) const CURVE_SAMPLES: usize = 200;
+pub(super) const CURVE_WIDTH: f32 = 2.0;
+pub(super) const OUTLINE_WIDTH: f32 = 1.0;
+const NOTE_ROOM: f64 = 0.15;
+
+#[derive(Clone, Copy)]
+pub(super) struct Options {
+    pub log: bool,
+    pub normal: bool,
+    pub fit: bool,
+}
+
+pub(super) struct Block {
+    pub from: f64,
+    pub to: f64,
+    pub height: f64,
+    pub colour: Rgba,
+}
+
+pub(super) struct Shape {
+    pub counts: Counts,
+    pub normal: bool,
+    pub blocks: Vec<Block>,
+    pub outline: Vec<(f64, f64)>,
+    pub curve: Vec<(f64, f64)>,
+    pub note: Option<String>,
+}
+
+impl Shape {
+    pub fn new(
+        histogram: &Histogram,
+        fit: Option<Gaussian>,
+        view: Scale,
+        options: Options,
+        selecting: bool,
+    ) -> Self {
+        let peak = |counts: &[u32]| f64::from(counts.iter().copied().max().unwrap_or(0).max(1));
+        let (all_peak, selected_peak) = (peak(histogram.all()), peak(histogram.selected()));
+        let (all_unit, selected_unit) = if options.normal {
+            (all_peak, selected_peak)
+        } else {
+            (1.0, 1.0)
+        };
+
+        let counts = if options.normal {
+            Counts::normalised(1.0 / all_peak, options.log)
+        } else {
+            Counts::new(histogram.tallest(), options.log)
+        };
+        let counts = if options.fit {
+            counts.with_room(NOTE_ROOM)
+        } else {
+            counts
+        };
+
+        let mut series = vec![(
+            histogram.all(),
+            all_unit,
+            if selecting {
+                theme::neutral(8)
+            } else {
+                theme::neutral(11)
+            },
+        )];
+        if selecting {
+            series.push((histogram.selected(), selected_unit, theme::accent()));
+        }
+
+        let blocks = series
+            .iter()
+            .flat_map(|&(heights, unit, colour)| {
+                heights
+                    .iter()
+                    .enumerate()
+                    .filter(|&(_, &count)| count > 0)
+                    .map(move |(bin, &count)| Block {
+                        from: view.fraction(histogram.edge(bin)),
+                        to: view.fraction(histogram.edge(bin + 1)),
+                        height: counts.height(f64::from(count) / unit),
+                        colour,
+                    })
+            })
+            .collect();
+
+        let outline = if options.normal && selecting {
+            steps(histogram, view, counts, all_unit)
+        } else {
+            Vec::new()
+        };
+
+        let fitted_unit = if selecting { selected_unit } else { all_unit };
+        let curve = match fit.filter(|_| options.fit) {
+            Some(curve) => (0..=CURVE_SAMPLES)
+                .map(|step| {
+                    let x = step as f64 / CURVE_SAMPLES as f64;
+                    let height = counts.height(curve.at(view.value(x)) / fitted_unit);
+
+                    (x, height)
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+
+        let note = options.fit.then(|| match fit {
+            Some(curve) => text::fit_summary(curve.mean, curve.sigma),
+            None => text::NO_FIT.into(),
+        });
+
+        Self {
+            counts,
+            normal: options.normal,
+            blocks,
+            outline,
+            curve,
+            note,
+        }
+    }
+
+    pub fn count_title(&self, selecting: bool) -> &'static str {
+        match (selecting, self.normal) {
+            (true, _) => "",
+            (false, true) => text::NORMAL_AXIS,
+            (false, false) => text::COUNT_AXIS,
+        }
+    }
+
+    pub fn rulers(&self, target: usize) -> Vec<Ruler> {
+        self.counts
+            .ticks(target)
+            .into_iter()
+            .map(|count| Ruler {
+                fraction: 1.0 - self.counts.height(count),
+                label: if self.normal {
+                    rounded(count).unwrap_or_default()
+                } else {
+                    text::count(count as usize)
+                },
+            })
+            .collect()
+    }
+}
+
+fn steps(histogram: &Histogram, view: Scale, counts: Counts, unit: f64) -> Vec<(f64, f64)> {
+    let mut points = vec![(view.fraction(histogram.edge(0)), 0.0)];
+
+    for (bin, &count) in histogram.all().iter().enumerate() {
+        let height = counts.height(f64::from(count) / unit);
+
+        points.push((view.fraction(histogram.edge(bin)), height));
+        points.push((view.fraction(histogram.edge(bin + 1)), height));
+    }
+
+    points.push((view.fraction(histogram.edge(histogram.bins())), 0.0));
+    points
+}
 
 struct Drawn {
     view: Scale,
-    log: bool,
+    options: Options,
     range: Option<(f64, f64)>,
-    histogram: Option<Histogram>,
+    binned: Option<(Histogram, Option<Gaussian>)>,
     values: Arc<Values>,
     selecting: bool,
 }
@@ -28,43 +185,25 @@ pub fn paint(doc: &Entity<Document>, area: Bounds<Pixels>, window: &mut Window, 
     let Some(drawn) = drawn(doc, cx) else {
         return;
     };
-    let counts = drawn
-        .histogram
-        .as_ref()
-        .map(|histogram| Counts::new(histogram.tallest(), drawn.log));
+    let shape = drawn.binned.as_ref().map(|(histogram, fit)| {
+        Shape::new(histogram, *fit, drawn.view, drawn.options, drawn.selecting)
+    });
 
     if let Some(range) = drawn.range {
         timing::drag_frame();
         paint_band(area, range, theme::accent_soft(), window);
     }
 
-    if let (Some(histogram), Some(counts)) = (&drawn.histogram, counts) {
-        let (all, selected) = if drawn.selecting {
-            (theme::neutral(8), Some(theme::accent()))
-        } else {
-            (theme::neutral(11), None)
-        };
-
-        paint_bars(
+    if let Some(shape) = &shape {
+        paint_blocks(area, &shape.blocks, window);
+        paint_line(
             area,
-            drawn.view,
-            histogram,
-            counts,
-            histogram.all(),
-            all,
+            &shape.outline,
+            OUTLINE_WIDTH,
+            theme::neutral(11),
             window,
         );
-        if let Some(colour) = selected {
-            paint_bars(
-                area,
-                drawn.view,
-                histogram,
-                counts,
-                histogram.selected(),
-                colour,
-                window,
-            );
-        }
+        paint_line(area, &shape.curve, CURVE_WIDTH, theme::fit(), window);
     }
 
     if let Some(range) = drawn.range {
@@ -80,24 +219,35 @@ pub fn paint(doc: &Entity<Document>, area: Bounds<Pixels>, window: &mut Window, 
         title: &drawn.values.label,
     };
     let y = Axis {
-        rulers: counts
-            .map(|counts| count_rulers(counts, axes::y_target(area.size.height.into())))
+        rulers: shape
+            .as_ref()
+            .map(|shape| shape.rulers(axes::y_target(area.size.height.into())))
             .unwrap_or_default(),
-        title: if drawn.selecting {
-            ""
-        } else {
-            text::COUNT_AXIS
-        },
+        title: shape
+            .as_ref()
+            .map_or(text::COUNT_AXIS, |shape| shape.count_title(drawn.selecting)),
     };
     axes::paint(area, &x, &y, window, cx);
+
+    if let Some(note) = shape.as_ref().and_then(|shape| shape.note.as_ref()) {
+        axes::text(
+            note,
+            theme::TEXT_SMALL,
+            theme::fit_ink(),
+            point(area.right() - NOTE_INSET, area.top() + NOTE_INSET),
+            Anchor::End,
+            window,
+            cx,
+        );
+    }
 
     let caption_end = if drawn.selecting {
         paint_legend(area, window, cx)
     } else {
-        area.left() + axes::width(text::COUNT_AXIS, theme::TEXT_BODY, window)
+        area.left() + axes::width(y.title, theme::TEXT_BODY, window)
     };
 
-    if let Some(histogram) = &drawn.histogram {
+    if let Some((histogram, _)) = &drawn.binned {
         let forms = text::missing_rows(
             histogram.missing().saturating_sub(drawn.values.hidden),
             drawn.selecting.then(|| histogram.missing_selected()),
@@ -139,45 +289,29 @@ fn drawn(doc: &Entity<Document>, cx: &App) -> Option<Drawn> {
 
     Some(Drawn {
         view: state.view,
-        log: state.log,
+        options: Options {
+            log: state.log,
+            normal: state.normal,
+            fit: state.fit,
+        },
         range: state.range,
-        histogram: state.current().map(|binned| binned.histogram.clone()),
+        binned: state
+            .current()
+            .map(|binned| (binned.histogram.clone(), binned.fit)),
         values: state.values.clone()?,
         selecting: !document.selection.is_empty(),
     })
 }
 
-pub(super) fn count_rulers(counts: Counts, target: usize) -> Vec<Ruler> {
-    counts
-        .ticks(target)
-        .into_iter()
-        .map(|count| Ruler {
-            fraction: 1.0 - counts.height(count),
-            label: text::count(count as usize),
-        })
-        .collect()
-}
-
-fn paint_bars(
-    area: Bounds<Pixels>,
-    view: Scale,
-    histogram: &Histogram,
-    counts: Counts,
-    heights: &[u32],
-    colour: Rgba,
-    window: &mut Window,
-) {
+fn paint_blocks(area: Bounds<Pixels>, blocks: &[Block], window: &mut Window) {
     let width = area.size.width;
     let height = f64::from(area.size.height);
 
-    for (bin, &count) in heights.iter().enumerate() {
-        if count == 0 {
-            continue;
-        }
-
-        let from = view.fraction(histogram.edge(bin));
-        let to = view.fraction(histogram.edge(bin + 1));
-        let (from, to) = (from.min(to).max(0.0), from.max(to).min(1.0));
+    for block in blocks {
+        let (from, to) = (
+            block.from.min(block.to).max(0.0),
+            block.from.max(block.to).min(1.0),
+        );
         if from >= to {
             continue;
         }
@@ -188,13 +322,45 @@ fn paint_bars(
             span -= px(1.0);
         }
 
-        let tall = px((counts.height(f64::from(count)) * height) as f32);
+        let tall = px((block.height * height) as f32);
         let bar = Bounds::new(
             point(left, area.bottom() - tall),
             size(span.max(px(1.0)), tall),
         );
 
-        window.paint_quad(fill(bar, colour));
+        window.paint_quad(fill(bar, block.colour));
+    }
+}
+
+fn paint_line(
+    area: Bounds<Pixels>,
+    points: &[(f64, f64)],
+    width: f32,
+    colour: Rgba,
+    window: &mut Window,
+) {
+    let [first, rest @ ..] = points else {
+        return;
+    };
+    if rest.is_empty() {
+        return;
+    }
+
+    let at = |&(x, height): &(f64, f64)| -> Point<Pixels> {
+        point(
+            area.left() + area.size.width * x.clamp(0.0, 1.0) as f32,
+            area.bottom() - area.size.height * height.clamp(0.0, 1.0) as f32,
+        )
+    };
+
+    let mut path = PathBuilder::stroke(px(width));
+    path.move_to(at(first));
+    for vertex in rest {
+        path.line_to(at(vertex));
+    }
+
+    if let Ok(path) = path.build() {
+        window.paint_path(path, colour);
     }
 }
 
