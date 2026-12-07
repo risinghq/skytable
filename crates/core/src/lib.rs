@@ -6,4 +6,5 @@ pub mod plot;
 pub mod sample;
 pub mod save;
 pub mod select;
+pub mod sky;
 pub mod table;
