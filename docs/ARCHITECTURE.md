@@ -59,9 +59,11 @@ flowchart LR
    prints a single-precision value as an `f32`, so it shows no digits the file
    does not hold.
 3. [`document::load`](../crates/app/src/document/dataset.rs) runs on a
-   background thread. It reads the file and hands the table to `Loaded::new`,
-   which computes the [statistics](../crates/core/src/table/stats.rs) of every
-   column, measures the table's column widths and picks the plot axes with
+   background thread. It reads the file and hands the table to
+   `Loaded::from_file`. It takes the table's name from the path. Export files
+   and copies are named after the stem, the name without its extension. It
+   computes the [statistics](../crates/core/src/table/stats.rs) of every column,
+   measures the table's column widths and picks the plot axes with
    [`plot::defaults`](../crates/core/src/plot/axes.rs). The defaults are the
    colour-magnitude diagram and the sky plot. A table without those columns gets
    pairs of varying numeric columns that are not errors or identifiers. The
@@ -398,8 +400,8 @@ flowchart LR
    The writer reads the document's table, whose calculated columns are real
    columns after the file's columns. **Crear tabla** lists the same rows, copies
    them with [`Table::take`](../crates/core/src/table/mod.rs) on a background
-   thread, and opens the copy as a new `Document` through `Loaded::new`, as a
-   loaded file does.
+   thread, and opens the copy as a new `Document` through `Loaded::new`, whose
+   stem is the whole name of a table without a file.
 3. For a plot, [`Sketch::new`](../crates/app/src/plot/figure.rs) takes, on the
    UI thread, the pane's title, its series or values, its view, its bin settings
    and the selection, all shared through `Arc`. `Sketch::draw` runs on the
@@ -631,7 +633,7 @@ flowchart LR
     download --> folder[temporary folder]
     folder --> read[fits::read_path]
     read --> units[name_magnitudes]
-    units --> loaded[Loaded::new]
+    units --> loaded[Loaded::from_file]
     loaded --> document[Document]
     document --> sidebar[Sidebar]
 ```
@@ -654,7 +656,7 @@ flowchart LR
    reader as a file. `name_magnitudes` then gives the unit `mag` to each
    unitless column whose name ends in `_abs` or `_mag`, because a column the
    query computes carries no unit. It takes each column out of its `Arc`, so no
-   data is copied. `Loaded::new` is passed `truncated` from the client's
+   data is copied. `Loaded::from_file` is passed `truncated` from the client's
    `Fetched`, because the archive's FITS result has no `QUERY_STATUS`. The
    folder is removed once the table is in memory.
 4. Once the archive has accepted a job, the panel deletes it whether the query
