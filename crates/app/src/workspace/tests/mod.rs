@@ -1,5 +1,6 @@
 mod archive;
 mod crossmatch;
+mod selections;
 mod workflows;
 
 use std::path::PathBuf;
@@ -179,7 +180,7 @@ fn a_lasso_selects_rows_and_scrolls_the_table_to_them(cx: &mut TestAppContext) {
             "the table scrolled to a selected row"
         );
         assert!(
-            document.selected_stats.is_some(),
+            document.stats_of(&document.selection).is_some(),
             "the statistics of the selected rows are computed"
         );
     });

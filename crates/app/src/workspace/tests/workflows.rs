@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use gpui::{Bounds, Pixels, Point, ScrollDelta, ScrollEvent, TestAppContext, point, px};
@@ -7,8 +6,8 @@ use skytable_core::table::Stats;
 
 use super::archive::{press, replace};
 use super::{Opened, bounds, document, down, drag, launch, settle, up};
-use crate::document::{Format, Subset};
 use crate::plot;
+use crate::theme::Ink;
 use crate::workspace::archive::Outcome as Query;
 use crate::workspace::crossmatch::Outcome as Joined;
 
@@ -257,15 +256,49 @@ impl Session {
         let column = self.column(name);
         self.read(|document| {
             document
-                .selected_stats
-                .as_ref()
+                .stats_of(&document.selection)
                 .expect("the statistics of the selected rows")[column]
+        })
+    }
+
+    fn keep_apart(&mut self, kept: &str) {
+        self.type_into("selection-name", kept);
+        self.click("combine-invert");
+        self.keys("escape");
+    }
+
+    fn saved_stats(&mut self, saved: &str, name: &str) -> Stats {
+        let column = self.column(name);
+        self.read(|document| {
+            let layer = document
+                .layers
+                .iter()
+                .find(|layer| layer.name == saved)
+                .unwrap_or_else(|| panic!("{saved} is drawn"));
+
+            document
+                .stats_of(&layer.rows)
+                .unwrap_or_else(|| panic!("the statistics of {saved}"))[column]
+        })
+    }
+
+    fn inks(&mut self) -> Vec<(String, Ink)> {
+        self.read(|document| {
+            document
+                .layers
+                .iter()
+                .map(|layer| (layer.name.clone(), layer.ink))
+                .collect()
         })
     }
 
     fn shown_stats(&mut self, name: &str) -> Stats {
         let column = self.column(name);
-        self.read(|document| *document.shown_stats(column))
+        self.read(|document| {
+            *document
+                .shown_stats(column)
+                .expect("the statistics of the shown rows")
+        })
     }
 
     fn report(&mut self, numbers: &[(&str, String, &str)]) {
@@ -336,19 +369,17 @@ WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 245.897, -26.526, 0.3)
     let selected = run.lasso(1, (-12.5, -19.0), (2.5, 2.5));
     run.save_selection("comoving");
 
+    run.step("invert it into the field");
+    run.keep_apart("campo");
+
     run.step("histogram of parallax");
     run.click("plot-settings");
     run.choose(HISTOGRAM_COLUMN, "parallax");
 
-    run.step("read the parallax statistics of the selection");
-    let parallax = run.selected_stats("parallax");
-    let saved = run.read(|document| {
-        document
-            .saved
-            .iter()
-            .map(|saved| saved.name.clone())
-            .collect::<Vec<_>>()
-    });
+    run.step("read the parallax statistics of the cluster and the field");
+    let parallax = run.saved_stats("comoving", "parallax");
+    let field = run.saved_stats("campo", "parallax");
+    let inks = run.inks();
     let histogram = run.read(|document| {
         let column = document.histogram.as_ref().expect("a histogram").column;
         document.data.table.columns()[column].name.clone()
@@ -363,10 +394,21 @@ WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 245.897, -26.526, 0.3)
             format!("{:.2} kpc", 1.0 / parallax.mean),
             "about 1.85 kpc",
         ),
+        ("field parallax", stats(&field), "a broad spread"),
     ]);
-    assert_eq!(saved, ["comoving"]);
+    assert_eq!(
+        inks,
+        [
+            ("comoving".to_string(), Ink::Saved(0)),
+            ("campo".to_string(), Ink::Saved(1)),
+        ]
+    );
     assert_eq!(histogram, "parallax");
     assert_near("M4 parallax", parallax.mean, 0.54, 0.1);
+    assert!(
+        field.std_dev > parallax.std_dev,
+        "the field spreads wider than the cluster"
+    );
 }
 
 #[gpui::test]
@@ -399,6 +441,9 @@ WHERE parallax > 15 AND parallax_over_error > 5 AND radial_velocity IS NOT NULL"
     let selected = run.lasso(1, (100.0, -28.0), (30.0, 22.0));
     run.save_selection("hyades");
 
+    run.step("invert it into the field");
+    run.keep_apart("campo");
+
     run.step("plot g_abs against bp_rp");
     run.click("plot-settings");
     run.choose(Y_AXIS[0], "g_abs");
@@ -413,9 +458,11 @@ WHERE parallax > 15 AND parallax_over_error > 5 AND radial_velocity IS NOT NULL"
         );
     }
 
-    let parallax = run.selected_stats("parallax");
-    let g_abs = run.selected_stats("g_abs");
-    let [u, v, w] = ["U", "V", "W"].map(|name| run.selected_stats(name));
+    let parallax = run.saved_stats("hyades", "parallax");
+    let field = run.saved_stats("campo", "parallax");
+    let g_abs = run.saved_stats("hyades", "g_abs");
+    let field_g_abs = run.saved_stats("campo", "g_abs");
+    let [u, v, w] = ["U", "V", "W"].map(|name| run.saved_stats("hyades", name));
     run.report(&[
         ("rows", rows.to_string(), "about 60 000"),
         ("selected", selected.to_string(), "about 200"),
@@ -429,8 +476,14 @@ WHERE parallax > 15 AND parallax_over_error > 5 AND radial_velocity IS NOT NULL"
         ("U", stats(&u), "mean near -42 km/s"),
         ("V", stats(&v), "mean near -19 km/s"),
         ("W", stats(&w), "mean near -1 km/s"),
+        ("field parallax", stats(&field), "the field in the same sky"),
+        ("field g_abs", stats(&field_g_abs), "for comparison"),
     ]);
     assert_near("Hyades parallax", parallax.mean, 21.0, 2.0);
+    assert!(
+        field.std_dev > parallax.std_dev,
+        "the field spreads wider than the cluster"
+    );
     assert_near("Hyades U", u.median, -42.0, 2.0);
     assert_near("Hyades V", v.median, -19.0, 2.0);
     assert_near("Hyades W", w.median, -1.0, 2.0);
@@ -459,23 +512,9 @@ WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 14.7708, -72.1758, 0.0
     run.click("expressions");
     run.add_column("ra_shift", Some("deg"), "ra + 0.4 / 3600 / cos(dec)");
 
-    run.step("export the table and open the copy");
+    run.step("copy the table into a new one");
     run.click("export");
-    let folder = tempfile::tempdir().expect("a temporary folder");
-    let copy: PathBuf = folder.path().join("gaia-1-copia.fits");
-    run.actions += 2;
-    let doc = document(&mut run.opened);
-    doc.update(&mut run.opened.cx, |document, cx| {
-        document.export_table(Format::Fits, Subset::All, copy.clone(), cx);
-    });
-    settle(&mut run.opened.cx);
-    run.actions += 2;
-    run.opened
-        .workspace
-        .update_in(&mut run.opened.cx, |workspace, window, cx| {
-            workspace.load(copy.clone(), window, cx);
-        });
-    settle(&mut run.opened.cx);
+    run.click("create-table");
 
     let modes: [(&str, Option<&'static str>); 3] = [
         ("best match per row of A", None),
@@ -491,7 +530,7 @@ WHERE 1 = CONTAINS(POINT('ICRS', ra, dec), CIRCLE('ICRS', 14.7708, -72.1758, 0.0
         run.step(&format!("crossmatch: {mode}"));
         if index == 0 {
             run.choose(TABLE_A, "gaia-1.fits");
-            run.choose(TABLE_B, "gaia-1-copia.fits");
+            run.choose(TABLE_B, "gaia-1-copia");
             run.choose(LON_B, "ra_shift");
         }
         if let Some(selector) = selector {
