@@ -1,0 +1,48 @@
+name: site
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ["docs/**", "site/**", ".github/workflows/site.yml"]
+  pull_request:
+    branches: [master]
+    paths: ["docs/**", "site/**", ".github/workflows/site.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  site:
+    name: Site
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: site
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - run: bun install --frozen-lockfile
+
+      - run: bun run build
+
+      # A pull request only builds, so a change that breaks the site fails
+      # before it merges.
+      - name: Deploy to opensource.rising.sh/skytable
+        if: ${{ github.event_name != 'pull_request' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: bun run deploy

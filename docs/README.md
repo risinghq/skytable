@@ -18,4 +18,4 @@
   - [The local HR diagram](workflows/hr-diagram.md)
 - [Comparison with TOPCAT](comparison.md)
 - [Development](development.md)
-- [Architecture](ARCHITECTURE.md)
+- [Architecture](architecture.md)

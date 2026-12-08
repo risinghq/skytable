@@ -1,0 +1,17 @@
+{
+  "name": "skytable-site",
+  "account_id": "87dbfa4b79d775c28dda68b15f58a0cb",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page",
+  },
+  // opensource.rising.sh is the rising-opensource Worker's custom domain. A
+  // route on the same host takes precedence, so this path reaches this Worker.
+  "routes": [
+    {
+      "pattern": "opensource.rising.sh/skytable*",
+      "zone_name": "rising.sh",
+    },
+  ],
+}
