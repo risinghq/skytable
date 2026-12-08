@@ -40,6 +40,8 @@ A sky position pair is a known pair such as `ra` and `dec`, `RA_ICRS` and
 `dec` or `de` and share the rest of the name are a pair too, such as VizieR's
 `RAdeg` and `DEdeg` or a calculated `ra_shift` and `dec_shift`.
 
+![50 000 Gaia stars from the whole sky in galactic coordinates, Mollweide projection](images/mollweide.png)
+
 ## 3-D plots
 
 **Profundidad (3-D)** adds a third column to a plot. The plot then shows the
@@ -53,15 +55,20 @@ and the export act on what you see. A lasso selects the rows inside it at the
 current turn. **Ninguna** returns to the flat plot. A 3-D plot uses no sky
 projection and draws no arrows.
 
+![Position and parallax of the stars around M4 as a turned cube](images/cube.png)
+
 ## Arrows
 
-**Flechas** draws an arrow on each row from two columns, **Componente X** and
-**Componente Y**, such as `pmra` and `pmdec`. The arrows show once both are set.
-Nine arrows in ten are at most 24 pixels long. The rest grow with their length
-up to three times that, so one fast row does not cross the plot. Rows without
-both values draw no arrow, and above 2000 rows only an even share of them draws
-one. An inverted axis turns the arrows with it. Arrows need a flat plot: a sky
+**Flechas** draws arrows from two columns, **Componente X** and **Componente
+Y**, such as `pmra` and `pmdec`. The arrows show once both are set. Nine arrows
+in ten are at most 24 pixels long. The rest grow with their length up to three
+times that, so one fast row does not cross the plot. Rows without both values
+draw no arrow. Each 16-pixel square of the plot draws at most one arrow, from
+its first row, so a crowded field stays readable; zooming in shows more of them.
+An inverted axis turns the arrows with it. Arrows need a flat plot: a sky
 projection or a depth column hides them.
+
+![Proper motions of the stars around M4 drawn as arrows on the sky plot](images/arrows.png)
 
 ## Histogram
 

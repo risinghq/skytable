@@ -7,8 +7,8 @@ VizieR catalogue, into a new table.
 
 ## Run a crossmatch
 
-1. Under **Tabla A**, pick a table. Under **Cruzar con**, keep
-   **Otra tabla abierta** and pick **Tabla B**, or choose a
+1. Under **Tabla A**, pick a table. Under **Cruzar con**, keep **Otra tabla
+   abierta** and pick **Tabla B**, or choose a
    [VizieR catalogue](#against-a-vizier-catalogue).
 2. Check the longitude and latitude column of each, in degrees. `ra` and `dec`,
    or another [sky position pair](plots.md#sky-projections), are chosen for you.
