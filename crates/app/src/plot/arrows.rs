@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use skytable_core::plot::View;
 
 use crate::document::Series;
@@ -9,8 +11,9 @@ const LONGEST: f64 = 3.0;
 const HEAD: f64 = 6.0;
 const HEAD_SHARE: f64 = 0.4;
 const HEAD_ANGLE: f64 = 0.45;
-/// Arrows past this count are thinned by stride; denser arrows only cover each other.
-const MOST: usize = 2000;
+/// The side in pixels of a cell that holds at most one arrow, since closer arrows hide each
+/// other and a crowded field then reads as a blot.
+const CELL: f64 = 16.0;
 
 /// The arrows of a series as polylines in plot fractions, a shaft and a head for each row shown.
 /// Both components share one pixel scale, so the arrow points the way the vector does whatever
@@ -21,28 +24,29 @@ pub fn segments(series: &Series, view: View, size: (f64, f64)) -> Vec<Vec<(f64, 
     };
 
     let inside = |fraction: f64| (0.0..=1.0).contains(&fraction);
-    let shown: Vec<(usize, (f64, f64))> = series
+    let (width, height) = size;
+    let cell = |(fx, fy): (f64, f64)| ((fx * width / CELL) as u32, (fy * height / CELL) as u32);
+    let mut taken = HashSet::new();
+    let shown = series
         .x
         .values
         .iter()
         .zip(&series.y.values)
         .map(|(&x, &y)| (view.x.fraction(x), view.y.fraction(y)))
         .enumerate()
-        .filter(|(row, (fx, fy))| {
-            let vector = (arrows.across[*row], arrows.up[*row]);
-            inside(*fx) && inside(*fy) && vector.0.is_finite() && vector.1.is_finite()
+        .filter(|&(row, (fx, fy))| {
+            let vector = (arrows.across[row], arrows.up[row]);
+            inside(fx) && inside(fy) && vector.0.is_finite() && vector.1.is_finite()
         })
-        .collect();
+        .filter(|&(_, tail)| taken.insert(cell(tail)));
 
-    let stride = shown.len().div_ceil(MOST).max(1);
-    let (width, height) = size;
     let turn = (
         (view.x.fraction(1.0) - view.x.fraction(0.0)).signum(),
         (view.y.fraction(1.0) - view.y.fraction(0.0)).signum(),
     );
 
     let mut lines = Vec::new();
-    for &(row, tail) in shown.iter().step_by(stride) {
+    for (row, tail) in shown {
         let (across, up) = (arrows.across[row], arrows.up[row]);
         let length = across.hypot(up);
         if length == 0.0 {
@@ -143,9 +147,20 @@ mod tests {
     }
 
     #[test]
+    fn rows_that_share_a_spot_draw_one_arrow() {
+        let drawn = segments(
+            &series(vec![1.0; 50], vec![0.0; 50]),
+            upright(),
+            (100.0, 100.0),
+        );
+
+        assert_eq!(drawn.len(), 2);
+    }
+
+    #[test]
     fn a_long_arrow_is_cut_and_a_missing_one_is_skipped() {
         let drawn = segments(
-            &series(vec![10.0, f64::NAN, 0.0], vec![0.0, 1.0, 0.0]),
+            &series(vec![f64::NAN, 10.0], vec![1.0, 0.0]),
             upright(),
             (100.0, 100.0),
         );

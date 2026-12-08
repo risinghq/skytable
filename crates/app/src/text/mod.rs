@@ -206,7 +206,7 @@ pub const TURN_RIGHT: &str = "Girar a la derecha";
 pub const TURN_UP: &str = "Inclinar hacia arriba";
 pub const TURN_DOWN: &str = "Inclinar hacia abajo";
 pub const ARROWS: &str = "Flechas";
-pub const ARROWS_HINT: &str = "Dibuja en cada fila una flecha con las componentes de dos columnas, como el movimiento propio. La longitud es relativa a la flecha típica. Solo en gráficos planos.";
+pub const ARROWS_HINT: &str = "Dibuja flechas con las componentes de dos columnas, como el movimiento propio. Donde las filas se amontonan se dibuja una; al acercar salen más. La longitud es relativa a la flecha típica. Solo en gráficos planos.";
 pub const ARROW_X: &str = "Componente X";
 pub const ARROW_Y: &str = "Componente Y";
 
