@@ -1,13 +1,15 @@
 # Crossmatch
 
-**Cruce** joins two open tables by sky position into a new table.
+**Cruce** joins an open table by sky position with another open table or with a
+VizieR catalogue, into a new table.
 
 ![The crossmatch panel with a table and its shifted copy](images/crossmatch-panel.png)
 
 ## Run a crossmatch
 
-1. Under **Tabla A** and **Tabla B**, pick the two tables. With fewer than two
-   open tables, the panel says why it cannot run.
+1. Under **Tabla A**, pick a table. Under **Cruzar con**, keep
+   **Otra tabla abierta** and pick **Tabla B**, or choose a
+   [VizieR catalogue](#against-a-vizier-catalogue).
 2. Check the longitude and latitude column of each, in degrees. `ra` and `dec`,
    or another [sky position pair](plots.md#sky-projections), are chosen for you.
    A single renamed column, such as a calculated `ra_shift` next to `dec`, is
@@ -24,6 +26,17 @@
 
 The crossmatch runs in the background, and **Cancelar** stops it. The panel then
 says how many rows or pairs matched.
+
+## Against a VizieR catalogue
+
+**Catálogo de VizieR** sends table A's positions to the
+[CDS X-Match service](https://cdsxmatch.cds.unistra.fr/) and joins A with the
+rows it returns. Name the catalogue as VizieR does: `II/246/out` is 2MASS and
+`I/355/gaiadr3` is Gaia DR3. The positions must be equatorial, in degrees. The
+radius can be at most 180″.
+
+The columns of a catalogue are named with the prefix, like B's. Only its numeric
+columns are kept, so text such as a source name is left out.
 
 ## The result
 

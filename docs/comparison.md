@@ -40,10 +40,10 @@ its 3-D cube, which came later.
 The gaps are ranked by how much a workflow suffers: first what stops a workflow,
 then what changes its result, then what slows it.
 
-| Rank | Gap                                                              | Workflows hurt | Effect                                                                                                               |
-| ---- | ---------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------- |
-| 2    | No CDS X-Match service and no TAP service beyond Gaia and VizieR | sigma Ori      | The sigma Ori member list is a VizieR query plus a local crossmatch, not yet measured. The result stays at 2.28 mas. |
-| 17   | No release download                                              | all            | CI keeps a Windows build for 14 days. Elsewhere skytable is built from source. TOPCAT is one Java file.              |
+| Rank | Gap                                                        | Workflows hurt | Effect                                                                                                                                       |
+| ---- | ---------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2    | No TAP service beyond Gaia and VizieR, and no text columns | sigma Ori      | A crossmatch with a VizieR catalogue drops its source names. The sigma Ori member list is not yet measured, so the result stays at 2.28 mas. |
+| 17   | No release download                                        | all            | CI keeps a Windows build for 14 days. Elsewhere skytable is built from source. TOPCAT is one Java file.                                      |
 
 The 3-D plot, arrows, VizieR, the Sesame name resolver, sky projections, a
 pinned **Cruzar** button and type-ahead in column lists closed the other ranked

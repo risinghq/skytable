@@ -591,6 +591,10 @@ in plain text. The resolver reads the `%J` line's two decimal angles, so an
 answer without one means the name is unknown, `Ok(None)`. A failed request is
 the same `Error` as a query's.
 
+[`XMatch`](../crates/archive/src/xmatch.rs) posts a table's positions to CDS
+X-Match and returns the VOTable it answers with. It uploads each row's number,
+so the caller can pair an answer row with the row that asked for it.
+
 ## Crossmatching tables
 
 ```mermaid
@@ -777,5 +781,9 @@ after `crossmatch` and after `join` too, so a cancelled run never builds a
 document. [`text/crossmatch.rs`](../crates/app/src/text/crossmatch.rs) words
 each `Error` in Spanish. `Error::Radius` shows above the radius and
 `Error::Duplicate` above the prefix; any other error shows below **Cruzar**.
-With fewer than two open tables the panel says why it cannot run, and **Cruzar**
-is disabled.
+With no open table the panel says why it cannot run, and **Cruzar** is disabled.
+
+Instead of table B, the request can name a VizieR catalogue. `job::run` then
+sends A's positions to CDS X-Match and
+[`remote::read`](../crates/app/src/workspace/crossmatch/remote.rs) turns the
+answer into the same pairs and a catalogue table, which `join` reads as table B.
