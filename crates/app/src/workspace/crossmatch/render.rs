@@ -336,11 +336,19 @@ fn outcome(outcome: &Outcome) -> Option<AnyElement> {
             rows,
             mode,
             matches,
-        } => Some(status(format!(
-            "{} {}",
-            text::crossmatched(*mode, *matches),
-            text::opened(name, *rows)
-        ))),
+            mirror,
+        } => {
+            let mut message = format!(
+                "{} {}",
+                text::crossmatched(*mode, *matches),
+                text::opened(name, *rows)
+            );
+            if let Some(host) = mirror {
+                message = format!("{message} {}", text::mirrored(host));
+            }
+
+            Some(status(message))
+        }
         Outcome::Failed(message) => {
             error("crossmatch-error", Some(message)).map(IntoElement::into_any_element)
         }

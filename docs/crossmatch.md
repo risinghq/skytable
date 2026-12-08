@@ -38,6 +38,20 @@ radius can be at most 180″.
 The columns of a catalogue are named with the prefix, like B's. Only its numeric
 columns are kept, so text such as a source name is left out.
 
+### When X-Match is down
+
+If X-Match cannot be reached or gives no usable answer, skytable downloads the
+catalogue around table A from a VizieR mirror, at
+[Harvard](https://vizier.cfa.harvard.edu/) or
+[IDIA](https://vizier.idia.ac.za/), and crosses the two here. The status line
+names the mirror. This works only when:
+
+- the positions of A fit in a circle of 5° radius, and
+- the catalogue has at most 200,000 rows in that circle.
+
+Otherwise the panel says so. Export a smaller region and cross that file, or
+cross two tables that are already open, which needs no service.
+
 ## The result
 
 The result opens as a new table named `cruce-1`, `cruce-2` and so on. It holds

@@ -74,6 +74,10 @@ WHERE 1 = CONTAINS(
 The table must have those two columns. VizieR tables carry no Gaia parallax or
 RUWE, so the form refuses those cuts. Write any other query in the ADQL box.
 
+These queries have no fallback. The VizieR mirrors do not speak ADQL, so while
+CDS is down the query fails. A [crossmatch](crossmatch.md#when-x-match-is-down)
+can still use a mirror.
+
 The automated tests reach VizieR through a local stand-in that answers like the
 service. The live service was down while the tests were written, so they do not
 prove that a given table answers.

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AppContext, Context, Entity, Focusable, Subscription, Window};
 use skytable_archive::{
-    Cancel, Client, Error, GAIA_ROW_CAP, Position, Progress, Query, Resolver, XMatch,
+    Cancel, Client, Error, GAIA_ROW_CAP, Mirrors, Position, Progress, Query, Resolver, XMatch,
 };
 
 use super::Workspace;
@@ -32,6 +32,7 @@ pub struct Services {
     pub vizier: Client,
     pub names: Resolver,
     pub xmatch: XMatch,
+    pub mirrors: Mirrors,
 }
 
 impl Services {
@@ -41,6 +42,7 @@ impl Services {
             vizier: Client::vizier(),
             names: Resolver::cds(),
             xmatch: XMatch::cds(),
+            mirrors: Mirrors::vizier(),
         }
     }
 }

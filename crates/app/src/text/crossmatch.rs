@@ -82,10 +82,42 @@ pub fn xmatch_error(error: &skytable_archive::Error) -> String {
         Error::Status { status } => format!(
             "El servicio X-Match de CDS respondió con el estado HTTP {status}. Vuelva a intentarlo más tarde."
         ),
-        Error::Network(_) => "No se pudo conectar con el servicio X-Match de CDS. Compruebe la conexión a internet y vuelva a intentarlo.".into(),
+        Error::Network(_) => "No se pudo conectar con el servicio X-Match de CDS. Puede que esté caído; compruebe también la conexión a internet.".into(),
         Error::Cancelled => CROSSMATCH_CANCELLED.into(),
         _ => XMATCH_ANSWER.into(),
     }
+}
+
+/// Why the stand-in for X-Match failed.
+pub fn mirror_error(error: &skytable_archive::Error) -> String {
+    use skytable_archive::Error;
+
+    match error {
+        Error::Query { message } => format!(
+            "El servicio X-Match de CDS no responde, y la copia de VizieR rechazó el catálogo: {message}"
+        ),
+        _ => "No responden ni el servicio X-Match de CDS ni las copias de VizieR. Compruebe la conexión a internet o cruce con otra tabla abierta.".into(),
+    }
+}
+
+pub fn mirror_wide(radius: f64, max: f64) -> String {
+    format!(
+        "El servicio X-Match de CDS no responde. Una copia de VizieR solo sirve para tablas que caben en un círculo de {max}° de radio, y esta necesita {}°. Exporte una zona más pequeña y cruce ese archivo, o cruce con otra tabla abierta.",
+        format!("{radius:.1}").replace('.', ",")
+    )
+}
+
+pub fn mirror_crowded(max: usize) -> String {
+    format!(
+        "El servicio X-Match de CDS no responde, y el catálogo tiene más de {} filas en la zona de la tabla A. Exporte una zona más pequeña y cruce ese archivo, o cruce con otra tabla abierta.",
+        count(max)
+    )
+}
+
+pub fn mirrored(host: &str) -> String {
+    format!(
+        "El servicio X-Match de CDS no respondió: el cruce se hizo aquí con la copia de VizieR en {host}."
+    )
 }
 
 pub fn table_closed(operand: &str) -> String {
