@@ -1,3 +1,4 @@
+pub mod delimited;
 pub mod ecsv;
 pub mod figure;
 pub mod fits;

@@ -3,10 +3,10 @@
 ![skytable with the comoving stars of M4 selected in proper motion](docs/images/hero.png)
 
 skytable is a desktop app for exploring star tables, such as Gaia query results.
-It opens FITS tables or queries the ESA Gaia archive and VizieR, and shows each
-table in one window: the rows, the statistics of every column, two linked
-density plots and a histogram. Draw a lasso round a cluster and every view
-follows. Its interface is in Spanish.
+It opens FITS, VOTable and CSV tables or queries the ESA Gaia archive and
+VizieR, and shows each table in one window: the rows, the statistics of every
+column, two linked density plots and a histogram. Draw a lasso round a cluster
+and every view follows. Its interface is in Spanish.
 
 ## Get started
 

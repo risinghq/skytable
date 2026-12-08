@@ -193,7 +193,9 @@ impl Workspace {
             .set_title(text::OPEN_TITLE)
             .add_filter(
                 text::TABLE_FILTER,
-                &["fits", "fit", "fts", "vot", "votable", "xml"],
+                &[
+                    "fits", "fit", "fts", "vot", "votable", "xml", "csv", "ecsv", "tsv",
+                ],
             )
             .add_filter(text::ALL_FILTER, &["*"])
             .set_parent(window)

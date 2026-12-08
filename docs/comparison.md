@@ -47,7 +47,6 @@ then what changes its result, then what slows it.
 | Rank | Gap                                                        | Workflows hurt | Effect                                                                                                                                       |
 | ---- | ---------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2    | No TAP service beyond Gaia and VizieR, and no text columns | sigma Ori      | A crossmatch with a VizieR catalogue drops its source names. The sigma Ori member list is not yet measured, so the result stays at 2.28 mas. |
-| 3    | No CSV or ECSV input                                       | none           | Only FITS and VOTable files open. skytable exports ECSV but cannot read it back. TOPCAT reads both.                                          |
 | 17   | No release download                                        | all            | CI keeps a Windows build for 14 days. Elsewhere skytable is built from source. TOPCAT is one Java file.                                      |
 
 The 3-D plot, arrows, VizieR, the Sesame name resolver, sky projections, a
