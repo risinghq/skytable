@@ -49,7 +49,7 @@ flowchart LR
    and `TNULL` from the header and keeps the scalar numeric columns. Before it
    allocates, it checks that the rows the header describes fit in the file.
    `fitsrs` then decodes only the kept columns. When the primary HDU holds
-   VOTable metadata, [`votable::truncated`](../crates/core/src/fits/votable.rs)
+   VOTable metadata, [`votable::truncated`](../crates/core/src/votable.rs)
    parses it with `roxmltree` and reports whether an `INFO` or `PARAM` named
    `QUERY_STATUS` has the value `OVERFLOW`.
 2. A [`Table`](../crates/core/src/table/mod.rs) holds one `Column` per kept

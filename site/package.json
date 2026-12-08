@@ -1,0 +1,23 @@
+{
+  "name": "skytable-site",
+  "private": true,
+  "homepage": "https://opensource.rising.sh/skytable/",
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "dev": "folio dev",
+    "deploy": "wrangler deploy -c wrangler.jsonc"
+  },
+  "devDependencies": {
+    "@risinghq/folio": "^0.4.0",
+    "wrangler": "^4.171.0"
+  },
+  "folio": {
+    "title": "skytable",
+    "description": "Explore star tables in one window: columns, statistics and linked plots.",
+    "docs": "../docs",
+    "docsPath": "docs",
+    "repository": "https://github.com/risinghq/skytable",
+    "branch": "master"
+  }
+}
