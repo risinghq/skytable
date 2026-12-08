@@ -1,0 +1,94 @@
+name: Release
+
+# A tag builds the downloads and attaches them to a draft release, which a person
+# publishes. A pull request that changes this file and a manual run only build.
+on:
+  push:
+    tags: ["v*.*.*"]
+  pull_request:
+    paths: [.github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest supported Ubuntu, so the binary runs with an older glibc.
+          - runner: ubuntu-22.04
+            target: linux-x64
+            binary: skytable
+          - runner: windows-latest
+            target: windows-x64
+            binary: skytable.exe
+          - runner: macos-latest
+            target: macos-arm64
+            binary: skytable
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install --yes
+          libfontconfig-dev libfreetype-dev libwayland-dev libx11-xcb-dev
+          libxkbcommon-x11-dev
+
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+
+      - run: cargo build --locked --release -p skytable
+
+      - name: Package
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BINARY: ${{ matrix.binary }}
+        run: |
+          set -euo pipefail
+          name="skytable-$TARGET"
+          mkdir -p "dist/$name"
+          cp "target/release/$BINARY" LICENSE* README.md "dist/$name/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            (cd dist && 7z a "$name.zip" "$name")
+          else
+            tar -czf "dist/$name.tar.gz" -C dist "$name"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: skytable-${{ matrix.target }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+  draft:
+    name: Draft the release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$REPOSITORY"
+          --draft --verify-tag --generate-notes
