@@ -180,7 +180,7 @@ fn integer(text: &str) -> Option<i64> {
 
 /// A blank integer cell with no declared null needs a value no row holds. The
 /// lowest value of the type is the one TABLEDATA writers least often use.
-fn lowest(width: Width) -> i64 {
+pub(crate) fn lowest(width: Width) -> i64 {
     match width {
         Width::U8 | Width::U16 | Width::U32 => i64::from(u8::MAX),
         Width::I8 => i8::MIN.into(),
@@ -192,7 +192,7 @@ fn lowest(width: Width) -> i64 {
 
 /// A crossmatch answer can name two columns alike, one from each side. The
 /// later one gets a numbered name, since a table holds each name once.
-fn unique(columns: Vec<Column>) -> Vec<Column> {
+pub(crate) fn unique(columns: Vec<Column>) -> Vec<Column> {
     let mut seen: Vec<String> = Vec::new();
 
     columns

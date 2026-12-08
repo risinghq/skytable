@@ -33,6 +33,15 @@ pub enum ReadError {
     #[error("the VOTable stores its rows as {0}, and only TABLEDATA is read")]
     Serialization(String),
 
+    #[error("the file is not valid ECSV: {0}")]
+    Ecsv(String),
+
+    #[error("line {line} does not have as many fields as the header")]
+    Ragged { line: u64 },
+
+    #[error("the file has no numeric column")]
+    NoNumbers,
+
     #[error("the table header describes {rows} rows of {width} bytes, more than the file holds")]
     TooLarge { rows: usize, width: usize },
 

@@ -1,6 +1,6 @@
 # Tables
 
-Open one or more FITS or VOTable files by naming them on the command line:
+Open one or more FITS, VOTable or CSV files by naming them on the command line:
 
 ```sh
 target/release/skytable gaia.fits hst.fits
@@ -20,6 +20,16 @@ and array columns are skipped.
 
 Of a VOTable, it reads the first table, if its rows are written as `TABLEDATA`.
 It keeps the same column kinds: numbers, one per cell.
+
+A text file is read as [ECSV](export.md#tables) or CSV, whatever its name. ECSV
+declares each column's type and unit. A plain CSV has the column names on its
+first line, after any lines that start with `#`:
+
+- Fields are separated by commas, semicolons or tabs. With semicolons, a decimal
+  comma is read too, as spreadsheets write it.
+- A column is numeric when every value in it is a number. Empty fields, `NaN`,
+  `null`, `NA`, `N/A` and `--` are missing values. Other columns are skipped.
+- A CSV carries no units.
 
 A Gaia result cut off at the archive's row limit shows a warning, because the
 sky shape of a truncated result is not representative. A file says so with

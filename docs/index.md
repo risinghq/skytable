@@ -1,6 +1,6 @@
 # Explore star tables in one window.
 
-skytable opens FITS and VOTable files or queries the ESA Gaia archive and
+skytable opens FITS, VOTable and CSV files or queries the ESA Gaia archive and
 VizieR. The rows, the statistics of every column, two density plots and a
 histogram stay linked: draw a lasso round a cluster and every view follows. Its
 interface is in Spanish.

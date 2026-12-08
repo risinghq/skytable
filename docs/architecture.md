@@ -51,7 +51,10 @@ flowchart LR
    `fitsrs` then decodes only the kept columns. When the primary HDU holds
    VOTable metadata, [`votable::truncated`](../crates/core/src/votable.rs)
    parses it with `roxmltree` and reports whether an `INFO` or `PARAM` named
-   `QUERY_STATUS` has the value `OVERFLOW`.
+   `QUERY_STATUS` has the value `OVERFLOW`. A file opened by the user goes
+   through [`open::read_path`](../crates/core/src/open.rs), which also reads
+   VOTable and, with [`delimited`](../crates/core/src/delimited.rs), ECSV and
+   CSV, chosen by the file's content.
 2. A [`Table`](../crates/core/src/table/mod.rs) holds one `Column` per kept
    column. A real column is a `Vec<f64>` with NaN for a missing value. An
    unscaled integer column keeps its `i64` values and its `TNULL`, so a Gaia

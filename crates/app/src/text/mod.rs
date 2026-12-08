@@ -139,6 +139,11 @@ pub fn read_error(name: &str, error: &ReadError) -> String {
         ReadError::Serialization(form) => {
             format!("el VOTable guarda sus filas como {form}, y solo se lee TABLEDATA")
         }
+        ReadError::Ecsv(_) => "no es un archivo ECSV válido".into(),
+        ReadError::Ragged { line } => {
+            format!("la línea {line} no tiene tantos campos como el encabezado")
+        }
+        ReadError::NoNumbers => "no tiene ninguna columna numérica".into(),
         ReadError::TooLarge { .. } => {
             "la cabecera describe más filas de las que contiene el archivo".into()
         }
@@ -152,10 +157,11 @@ pub fn read_error(name: &str, error: &ReadError) -> String {
 }
 
 pub const OPEN: &str = "Abrir archivo…";
-pub const OPEN_TITLE: &str = "Abrir una tabla FITS o VOTable";
-pub const TABLE_FILTER: &str = "Tablas FITS y VOTable";
+pub const OPEN_TITLE: &str = "Abrir una tabla";
+pub const TABLE_FILTER: &str = "Tablas FITS, VOTable y CSV";
 pub const ALL_FILTER: &str = "Todos los archivos";
-pub const START: &str = "Abra una tabla FITS o VOTable o consulte el archivo de Gaia para empezar.";
+pub const START: &str =
+    "Abra una tabla FITS, VOTable o CSV o consulte el archivo de Gaia para empezar.";
 pub const HINT: &str = "Dibuje un lazo en un gráfico, arrastre un intervalo en el histograma o pulse filas de la tabla para seleccionar";
 
 pub const DISMISS: &str = "Cerrar aviso";
