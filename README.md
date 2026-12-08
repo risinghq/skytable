@@ -3,10 +3,10 @@
 ![skytable with the comoving stars of M4 selected in proper motion](docs/images/hero.png)
 
 skytable is a desktop app for exploring star tables, such as Gaia query results.
-It opens FITS tables or queries the ESA Gaia archive, and shows each table in
-one window: the rows, the statistics of every column, two linked density plots
-and a histogram. Draw a lasso round a cluster and every view follows. Its
-interface is in Spanish.
+It opens FITS tables or queries the ESA Gaia archive and VizieR, and shows each
+table in one window: the rows, the statistics of every column, two linked
+density plots and a histogram. Draw a lasso round a cluster and every view
+follows. Its interface is in Spanish.
 
 ## Get started
 
@@ -24,10 +24,12 @@ libraries Linux needs.
 
 ## Features
 
-- [Gaia archive](docs/archive.md): search a cone round a cluster or run ADQL on
-  Gaia DR3 from the window, and the result opens as a table.
+- [Gaia and VizieR](docs/archive.md): search a cone round any named object or
+  run ADQL on Gaia DR3 or a VizieR catalogue from the window, and the result
+  opens as a table.
 - [Linked plots](docs/plots.md): two density plots and a histogram that stay
-  readable with hundreds of thousands of rows.
+  readable with hundreds of thousands of rows, with Mollweide and Aitoff sky
+  projections, a turning 3-D view and proper-motion arrows.
 - [Selections](docs/selections.md): a lasso in any plot selects the same stars
   in every view and in the statistics. Saved selections show together in their
   own colours and combine into new ones.
@@ -53,7 +55,7 @@ mise run check
 
 - [Installation](docs/installation.md)
 - [Tables](docs/tables.md)
-- [The Gaia archive](docs/archive.md)
+- [The archives](docs/archive.md)
 - [Plots and the histogram](docs/plots.md)
 - [Selections](docs/selections.md)
 - [Calculated columns and filters](docs/columns-and-filters.md)

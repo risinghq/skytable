@@ -10,13 +10,14 @@ workflow tests and from the release build with `SKYTABLE_TIMING=1`.
 | Workflow                                    | Finished                 | Actions | Time   | Expected                               | Measured                                                  |
 | ------------------------------------------- | ------------------------ | ------- | ------ | -------------------------------------- | --------------------------------------------------------- |
 | [M4](workflows/m4.md)                       | Yes                      | 23      | 16.2 s | 0.5 mas, 1.85 kpc                      | 0.535 mas, 1.87 kpc                                       |
-| [Hyades](workflows/hyades.md)               | Up to the 3-D step       | 41      | 37.9 s | 21 mas, 47 pc, UVW (−42, −19, −1) km/s | 20.87 mas, 47.9 pc, UVW medians (−42.1, −19.2, −1.3) km/s |
+| [Hyades](workflows/hyades.md)               | Yes                      | 41      | 37.9 s | 21 mas, 47 pc, UVW (−42, −19, −1) km/s | 20.87 mas, 47.9 pc, UVW medians (−42.1, −19.2, −1.3) km/s |
 | [Shifted copy](workflows/crossmatch.md)     | Yes                      | 45      | 27.4 s | 0.4″ for every row                     | 0.400″, 5822 of 5822 rows                                 |
 | [sigma Orionis](workflows/sigma-orionis.md) | Yes, with a lower number | 11      | 11.6 s | 2.56 mas, 390 pc                       | 2.28 mas, 439 pc                                          |
 | [Local HR diagram](workflows/hr-diagram.md) | Yes                      | 14      | 56.5 s | about 300 000 rows                     | 306 517 rows, 3 sequences                                 |
 
 An action is a click, a drag, a typed field, a wheel notch or a key. The time
-includes the archive query, which is most of it.
+includes the archive query, which is most of it. The Hyades count stops before
+its 3-D cube, which came later.
 
 ## Where skytable is ahead
 
@@ -31,19 +32,20 @@ includes the archive query, which is most of it.
 - **Selection statistics in place.** Each column shows the statistics of all
   rows and, below them, of each shown selection in its colour. TOPCAT shows them
   in a separate window, one subset at a time.
-- **Spanish interface,** with errors explained in Spanish and column names
-  completed as you type.
+- **Spanish interface,** with errors explained in Spanish, column names
+  completed as you type in expressions, and type-ahead in every column list.
 
 ## Where skytable is behind
 
 The gaps are ranked by how much a workflow suffers: first what stops a workflow,
 then what changes its result, then what slows it.
 
-| Rank | Gap                                                                                         | Workflows hurt        | Effect                                                                                                     |
-| ---- | ------------------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 1    | No 3-D plot and no vector plot                                                              | Hyades                | The U, V, W velocities are columns, but the tutorial's 3-D cube of them cannot be drawn.                   |
-| 2    | No VizieR, no CDS X-Match, no other TAP service, no name resolver                           | sigma Ori, crossmatch | A member list or a second catalogue must come as a file. The sigma Ori result stays at 2.28 mas, not 2.56. |
-| 10   | The crossmatch panel does not pick `ra_shift` and its **Cruzar** button sits below the fold | crossmatch            | A changed position column must be chosen by hand, and the panel scrolled.                                  |
-| 12   | No sky projection                                                                           | Hyades, sigma Ori     | The sky is a flat `ra`, `dec` plot.                                                                        |
-| 15   | The column list has no type-ahead                                                           | all                   | Choosing one of many columns needs scrolling.                                                              |
-| 17   | No release download                                                                         | all                   | CI keeps a Windows build for 14 days. Elsewhere skytable is built from source. TOPCAT is one Java file.    |
+| Rank | Gap                                                              | Workflows hurt | Effect                                                                                                               |
+| ---- | ---------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 2    | No CDS X-Match service and no TAP service beyond Gaia and VizieR | sigma Ori      | The sigma Ori member list is a VizieR query plus a local crossmatch, not yet measured. The result stays at 2.28 mas. |
+| 10   | The crossmatch panel does not pick a renamed position column     | crossmatch     | `ra_shift` is chosen by hand, with type-ahead.                                                                       |
+| 17   | No release download                                              | all            | CI keeps a Windows build for 14 days. Elsewhere skytable is built from source. TOPCAT is one Java file.              |
+
+The 3-D plot, arrows, VizieR, the Sesame name resolver, sky projections, a
+pinned **Cruzar** button and type-ahead in column lists closed the other ranked
+gaps.

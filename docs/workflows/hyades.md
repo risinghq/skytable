@@ -50,6 +50,8 @@ velocity. This follows the Hyades example in Mark Taylor's TOPCAT tutorial.
    and the same with `uvw_v` and `uvw_w`.
 
 9. Read the `hyades` line of `U`, `V` and `W` in the column statistics.
+10. Under **Gráfico 2**, set **Eje X** to `U`, **Eje Y** to `V` and
+    **Profundidad (3-D)** to `W`. Turn the cube with the **Girar** buttons.
 
 ## Result
 
@@ -64,10 +66,9 @@ The `hyades` selection's Galactic velocity relative to the Sun has medians near
 U = −42, V = −19 and W = −1 km/s. The means are near −40, −19 and −0.5 km/s,
 because the lasso also takes some field stars.
 
-The workflow test takes 41 actions and about 38 s. The query takes 19 s, and 13
-actions add the three velocity columns.
+The members share one space velocity, so in the cube the `hyades` selection sits
+as a clump near those medians.
 
-## Not in skytable
-
-The tutorial then shows the cluster's velocities in a 3-D cube. skytable has no
-3-D plot. See [the comparison with TOPCAT](../comparison.md).
+The workflow test takes 41 actions and about 38 s up to step 9. The query takes
+19 s, and 13 actions add the three velocity columns. The cube adds three choices
+and the turns.

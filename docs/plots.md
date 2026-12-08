@@ -19,12 +19,44 @@ selection's colour, more strongly the larger their share of the cell. Magnitude
 grows downward and right ascension grows leftward.
 
 Under **Gráficos**, **Eje X** and **Eje Y** choose the column of each axis, with
-the mouse or with Enter and the arrow keys. **Invertir el eje x** and **Invertir
-el eje y** flip an axis, and **Restablecer ejes** returns to the first pair.
+the mouse or with Enter and the arrow keys. In an open list, typing the start of
+a column's name jumps to it. **Invertir el eje x** and **Invertir el eje y**
+flip an axis, and **Restablecer ejes** returns to the first pair.
 
 Axis titles and table headers write units for reading: `mas.yr**-1` shows as
 `mas/yr`, `km s-1` as `km/s` and `arcsec**2` as `arcsec²`. The column list, the
 column statistics and exported tables keep the unit as the file wrote it.
+
+## Sky projections
+
+A plot of a sky position pair, such as `ra` and `dec` or `l` and `b`, offers a
+**Proyección**: **Plana**, the default, **Mollweide** or **Aitoff**. The two
+projections draw the whole sky in an ellipse with a graticule every 30°, with
+longitude growing leftward. The lasso, the zoom and the PNG export act on the
+ellipse. The ellipse fills the plot, so it stretches with the window's shape.
+
+## 3-D plots
+
+**Profundidad (3-D)** adds a third column to a plot. The plot then shows the
+three columns in a cube, each scaled to its own range, with the cube's twelve
+edges drawn. The cube starts turned 30° about the vertical and tilted 20°, so
+the depth shows. Under **Girar**, the four arrow buttons turn it 15° at a time
+left, right, up or down, and the angles show beside them.
+
+The plot draws the turned cube flat, without perspective, so the lasso, the zoom
+and the export act on what you see. A lasso selects the rows inside it at the
+current turn. **Ninguna** returns to the flat plot. A 3-D plot uses no sky
+projection and draws no arrows.
+
+## Arrows
+
+**Flechas** draws an arrow on each row from two columns, **Componente X** and
+**Componente Y**, such as `pmra` and `pmdec`. The arrows show once both are set.
+Nine arrows in ten are at most 24 pixels long. The rest grow with their length
+up to three times that, so one fast row does not cross the plot. Rows without
+both values draw no arrow, and above 2000 rows only an even share of them draws
+one. An inverted axis turns the arrows with it. Arrows need a flat plot: a sky
+projection or a depth column hides them.
 
 ## Histogram
 

@@ -14,8 +14,9 @@ skytable is a Cargo workspace of five crates:
   with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui),
   pinned to one zed revision in [its manifest](../crates/app/Cargo.toml).
 - [`skytable-archive`](../crates/archive) runs ADQL queries on the ESA Gaia
-  archive and saves each result as a FITS file. It has no UI dependency. The
-  app's archive panel calls it.
+  archive or CDS VizieR and saves each result as a FITS file. It also resolves
+  object names with CDS Sesame. It has no UI dependency. The app's archive panel
+  calls it.
 - [`skytable-xmatch`](../crates/xmatch) matches the rows of two core tables by
   sky position and joins them into a new table. It has no UI dependency. The
   app's crossmatch panel calls it.
@@ -79,6 +80,25 @@ flowchart LR
    inside the circle than across 0°, [`unwrap`](../crates/core/src/plot/wrap.rs)
    adds 360° to the angles below that gap, so a region that crosses 0° is
    plotted in one piece. The axis labels show the angles modulo 360°.
+
+   A series also has a [`Shape`](../crates/app/src/document/series.rs): a
+   projection, a depth column and a pair of arrow columns. `applied` keeps only
+   what the axes allow. A projection needs a sky pair, a depth column drops both
+   the projection and the arrows, and arrows need a flat plot. A
+   [`Projection`](../crates/core/src/plot/projection.rs) maps longitude and
+   latitude into an ellipse 4 wide and 2 tall. A
+   [`Turn`](../crates/core/src/plot/turn.rs) scales three columns into a cube
+   from −1 to 1, then yaws and pitches it and drops the depth. Either way the
+   series' `x` and `y` hold positions on the plane, not the columns, so the
+   view, the lasso, the density raster and the export need no change. In place
+   of rulers, such a plot draws its `guides`: the projection's 30° graticule or
+   the cube's twelve edges, clipped to the view by
+   [`graticule::lines`](../crates/app/src/plot/graticule.rs). Arrows keep their
+   columns' own units. The series holds the 90th percentile length as `typical`,
+   and [`arrows::segments`](../crates/app/src/plot/arrows.rs) draws that length
+   as 24 pixels, caps an arrow at three times it, and thins the rows by stride
+   above 2000.
+
 5. A [`Document`](../crates/app/src/document/mod.rs) is one open table. It owns
    the dataset, the selection, the saved selections, the row order and the
    scroll position. Each [plot](../crates/app/src/document/plots.rs) keeps its
@@ -482,11 +502,12 @@ formats counts and error messages.
 
 ## Querying the Gaia archive
 
-`skytable-archive` talks to the Gaia archive's TAP service at
-`https://gea.esac.esa.int/tap-server/tap`. It runs each query as an asynchronous
-UWS job, anonymously. Every request carries the user agent `skytable/<version>`
-and no account or personal data. The calls block, so the caller runs them on a
-background thread.
+`skytable-archive` talks to a TAP service: `Client::gaia` to the Gaia archive at
+`https://gea.esac.esa.int/tap-server/tap`, and `Client::vizier` to CDS VizieR at
+`https://tapvizier.cds.unistra.fr/TAPVizieR/tap`. It runs each query as an
+asynchronous UWS job, anonymously. Every request carries the user agent
+`skytable/<version>` and no account or personal data. The calls block, so the
+caller runs them on a background thread.
 
 ```mermaid
 flowchart LR
@@ -563,6 +584,12 @@ replays responses recorded from the Gaia archive, kept in
 [`src/fake/fixtures`](../crates/archive/src/fake/fixtures), so the tests need no
 network. The crate's `fake` feature exports it, and the app's tests use it to
 drive the archive panel.
+
+[`Resolver`](../crates/archive/src/sesame.rs) asks CDS Sesame for a name's
+position with one GET. Sesame tries Simbad, NED and VizieR in turn and answers
+in plain text. The resolver reads the `%J` line's two decimal angles, so an
+answer without one means the name is unknown, `Ok(None)`. A failed request is
+the same `Error` as a query's.
 
 ## Crossmatching tables
 
@@ -697,6 +724,12 @@ writes text into the ADQL input.
 the `Cone` that becomes ADQL, the built-in clusters, and the parsing of a typed
 number. Each cluster's radius keeps its cone under the default limit of 100 000
 rows of Gaia DR3.
+
+The panel's **Servicio** picks which `Client` runs the query and which ADQL the
+cone writes: `adql` for Gaia DR3, `adql_vizier` for a VizieR table's `RAJ2000`
+and `DEJ2000`. A name outside the built-in clusters goes to the `Resolver` on
+the background executor. Each lookup gets a number, and an answer whose number
+is no longer the current one is dropped.
 
 ## The crossmatch panel
 

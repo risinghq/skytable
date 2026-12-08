@@ -9,7 +9,9 @@
 1. Under **Tabla A** and **Tabla B**, pick the two tables. With fewer than two
    open tables, the panel says why it cannot run.
 2. Check the longitude and latitude column of each, in degrees. `ra` and `dec`,
-   or another known pair, are chosen for you.
+   or another known pair, are chosen for you. A position column with another
+   name, such as a calculated `ra_shift`, is chosen by hand: open the list and
+   type the start of its name to jump to it.
 3. Set **Radio** in arcseconds, 1.0 by default.
 4. Pick a **Modo**:
    - **Mejor coincidencia por fila de A** joins each row of A to the nearest row
@@ -17,7 +19,8 @@
    - **Todos los pares** joins each row of A to every row of B within the
      radius.
    - **Filas de A sin coincidencia** keeps the rows of A that have none.
-5. Press **Cruzar**.
+5. Press **Cruzar**. It stays pinned below the panel, so it shows without
+   scrolling.
 
 The crossmatch runs in the background, and **Cancelar** stops it. The panel then
 says how many rows or pairs matched.
