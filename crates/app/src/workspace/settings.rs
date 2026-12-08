@@ -2,14 +2,15 @@ use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FontWeight, InteractiveElement, IntoElement,
     ParentElement, Role, StatefulInteractiveElement, Styled, Window, div, px,
 };
+use skytable_core::plot::{Diagram, Projection, Turn, diagram};
 use skytable_core::table::Table;
 
 use super::Workspace;
-use super::menu::{Entry, Field, Picker};
-use super::panel::{label, panel};
+use super::menu::{Entry, Extra, Field, Picker};
+use super::panel::{hint, label, panel};
 
 use crate::document::{BINS, Document, Pane, Which};
-use crate::widgets::{button, checkbox, icon_button};
+use crate::widgets::{button, checkbox, icon_button, radio};
 use crate::{plot, text, theme};
 
 pub fn render(
@@ -76,6 +77,48 @@ fn section(
             .child(invert)
     };
 
+    let projections = {
+        let columns = &data.table.columns();
+        let sky = diagram(&columns[axes.x.column], &columns[axes.y.column]) == Diagram::Sky;
+        let chosen = doc.read(cx).plots[plot].projection;
+
+        sky.then(|| {
+            let options = Projection::ALL.into_iter().map(|projection| {
+                let name = text::projection(projection);
+                let doc = doc.clone();
+
+                radio(
+                    (
+                        "projection",
+                        plot * Projection::ALL.len() + projection as usize,
+                    ),
+                    name,
+                    chosen == projection,
+                )
+                .debug_selector(move || format!("projection-{plot}-{name}"))
+                .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    doc.update(cx, |document, cx| {
+                        document.set_projection(plot, projection, cx)
+                    });
+                })
+            });
+
+            div()
+                .id(("projections", plot))
+                .role(Role::RadioGroup)
+                .aria_label(text::PROJECTION)
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(label(text::PROJECTION))
+                .child(hint(text::PROJECTION_HINT))
+                .child(div().flex().flex_wrap().gap(px(16.0)).children(options))
+        })
+    };
+
+    let depth = depth_section(workspace, doc, plot, cx);
+    let arrows = arrows_section(workspace, doc, plot, cx);
+
     let restore = {
         let doc = doc.clone();
 
@@ -97,6 +140,9 @@ fn section(
         ))
         .child(axis(Which::X))
         .child(axis(Which::Y))
+        .children(projections)
+        .child(depth)
+        .child(arrows)
         .child(workspace.ranges.render(Pane::Plot(plot)))
         .child(
             div()
@@ -107,6 +153,105 @@ fn section(
                 .child(restore),
         )
         .into_any_element()
+}
+
+/// The third column of a 3-D plot and, once it is set, the buttons that turn the cube.
+fn depth_section(
+    workspace: &Workspace,
+    doc: &Entity<Document>,
+    plot: usize,
+    cx: &Context<Workspace>,
+) -> impl IntoElement {
+    let (table, depth, turn) = {
+        let document = doc.read(cx);
+        let state = &document.plots[plot];
+        (document.data.clone(), state.depth, state.turn)
+    };
+    let picker = optional_picker(
+        &table.table,
+        Field::Extra(plot, Extra::Depth),
+        text::DEPTH,
+        depth,
+    );
+
+    let turner = depth.map(|_| {
+        let buttons = [
+            ("left", "←", text::TURN_LEFT, (-Turn::STEP, 0)),
+            ("right", "→", text::TURN_RIGHT, (Turn::STEP, 0)),
+            ("up", "↑", text::TURN_UP, (0, Turn::STEP)),
+            ("down", "↓", text::TURN_DOWN, (0, -Turn::STEP)),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (name, glyph, label, (yaw, pitch)))| {
+            let doc = doc.clone();
+
+            icon_button(("turn", plot * 4 + index), glyph, label)
+                .debug_selector(move || format!("turn-{plot}-{name}"))
+                .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    doc.update(cx, |document, cx| document.turn(plot, yaw, pitch, cx));
+                })
+        });
+
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(label(text::TURN))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .children(buttons)
+                    .child(
+                        div()
+                            .pl(px(8.0))
+                            .text_size(theme::TEXT_SMALL)
+                            .text_color(theme::neutral(11))
+                            .child(text::turn_angles(turn.yaw, turn.pitch)),
+                    ),
+            )
+    });
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(picker.render(workspace, cx))
+        .child(hint(text::DEPTH_HINT))
+        .children(turner)
+}
+
+/// The two columns a plot's arrows point along.
+fn arrows_section(
+    workspace: &Workspace,
+    doc: &Entity<Document>,
+    plot: usize,
+    cx: &Context<Workspace>,
+) -> impl IntoElement {
+    let (table, arrows) = {
+        let document = doc.read(cx);
+        (document.data.clone(), document.plots[plot].arrows)
+    };
+    let picker = |which: Which, label: &'static str| {
+        let field = Field::Extra(plot, Extra::Arrow(which));
+        optional_picker(&table.table, field, label, arrows[which as usize]).render(workspace, cx)
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
+        .child(label(text::ARROWS))
+        .child(hint(text::ARROWS_HINT))
+        .child(
+            div()
+                .flex()
+                .gap(px(8.0))
+                .child(div().flex_1().child(picker(Which::X, text::ARROW_X)))
+                .child(div().flex_1().child(picker(Which::Y, text::ARROW_Y))),
+        )
 }
 
 fn histogram_section(
@@ -276,6 +421,30 @@ fn column_picker(table: &Table, field: Field, label: &'static str, current: usiz
         description: text::column_choice(label, column),
         entries: Entry::columns(table),
         current: Some(current),
+        placeholder: text::CHOOSE_COLUMN,
+        error: None,
+    }
+}
+
+/// A column picker whose first entry, "Ninguna", leaves the setting empty.
+fn optional_picker(
+    table: &Table,
+    field: Field,
+    label: &'static str,
+    current: Option<usize>,
+) -> Picker {
+    let none = Entry {
+        name: text::NONE.into(),
+        detail: None,
+    };
+    let column = current.map(|index| table.columns()[index].name.as_str());
+
+    Picker {
+        field,
+        label,
+        description: text::optional_choice(label, column),
+        entries: std::iter::once(none).chain(Entry::columns(table)).collect(),
+        current: Some(current.map_or(0, |index| index + 1)),
         placeholder: text::CHOOSE_COLUMN,
         error: None,
     }

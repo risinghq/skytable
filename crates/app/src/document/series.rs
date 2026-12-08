@@ -1,8 +1,10 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use skytable_core::plot::{Axes, Scale, View, period, unwrap};
+use skytable_core::plot::turn::unit;
+use skytable_core::plot::{Axes, Diagram, Projection, Scale, Turn, View, diagram, period, unwrap};
 use skytable_core::select::Selection;
+use skytable_core::table::Table;
 
 use super::Dataset;
 
@@ -30,24 +32,23 @@ pub struct Values {
 impl Values {
     pub fn new(source: &Source, column: usize) -> Self {
         let from = &source.data.table.columns()[column];
-        let mut plain = from.values().into_owned();
-
-        let hidden = match &source.rows {
-            Some(rows) => {
-                for (value, &shown) in plain.iter_mut().zip(rows.mask()) {
-                    if !shown {
-                        *value = f64::NAN;
-                    }
-                }
-                plain.len() - rows.count()
-            }
-            None => 0,
-        };
+        let (plain, hidden) = visible(source, column);
 
         let period = period(from);
         let values = period
             .and_then(|period| unwrap(&plain, period))
             .unwrap_or(plain);
+
+        Self::from_values(source, column, values, hidden, period)
+    }
+
+    fn from_values(
+        source: &Source,
+        column: usize,
+        values: Vec<f64>,
+        hidden: usize,
+        period: Option<f64>,
+    ) -> Self {
         let full = Scale::fit(&values);
         let central = Scale::fit_central(&values);
 
@@ -57,7 +58,7 @@ impl Values {
             column,
             values,
             hidden,
-            label: from.label(),
+            label: source.data.table.columns()[column].label(),
             period,
             full,
             central,
@@ -69,23 +70,84 @@ impl Values {
     }
 }
 
+/// How a plot turns its columns into positions, beyond the plain x and y.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Shape {
+    pub projection: Projection,
+    pub depth: Option<Depth>,
+    pub arrows: Option<[usize; 2]>,
+}
+
+/// The third column of a 3-D plot and the way the cube is turned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Depth {
+    pub column: usize,
+    pub turn: Turn,
+}
+
+/// The vector each row points along, in the units of its two columns. `typical` is the length
+/// most arrows stay under, so one stray row does not shrink the rest.
+pub struct Arrows {
+    pub across: Vec<f64>,
+    pub up: Vec<f64>,
+    pub typical: f64,
+}
+
+const TYPICAL_SHARE: f64 = 0.9;
+
 pub struct Series {
     pub id: u64,
+    pub shape: Shape,
     pub x: Values,
     pub y: Values,
+    pub arrows: Option<Arrows>,
 }
 
 impl Series {
-    pub fn new(source: &Source, axes: Axes) -> Self {
+    /// The values of a projected or 3-D series are positions on the plane, not the columns, so
+    /// zoom, selection and the density raster work on what the plot shows.
+    pub fn new(source: &Source, axes: Axes, wanted: Shape) -> Self {
+        let shape = applied(&source.data.table, axes, wanted);
+
+        let (x, y) = match shape.depth {
+            Some(depth) => turn(source, axes, depth),
+            None if shape.projection.is_plane() => (
+                Values::new(source, axes.x.column),
+                Values::new(source, axes.y.column),
+            ),
+            None => project(source, axes, shape.projection),
+        };
+        let arrows = shape.arrows.map(|columns| arrows(source, columns));
+
         Self {
             id: next_id(),
-            x: Values::new(source, axes.x.column),
-            y: Values::new(source, axes.y.column),
+            shape,
+            x,
+            y,
+            arrows,
         }
     }
 
-    pub fn draws(&self, axes: Axes, revision: u64) -> bool {
-        self.x.shows(axes.x.column, revision) && self.y.shows(axes.y.column, revision)
+    /// Whether this series already holds what the plot would build. `shape` is the one `applied`
+    /// returns for the plot.
+    pub fn draws(&self, axes: Axes, shape: Shape, revision: u64) -> bool {
+        self.shape == shape
+            && self.x.shows(axes.x.column, revision)
+            && self.y.shows(axes.y.column, revision)
+    }
+
+    /// Whether the positions are the columns themselves, so the axes can carry rulers.
+    pub fn flat(&self) -> bool {
+        self.shape.depth.is_none() && self.shape.projection.is_plane()
+    }
+
+    /// The lines that stand in for rulers on a plot that is not flat: the graticule of a
+    /// projection or the edges of the 3-D cube.
+    pub fn guides(&self) -> Vec<Vec<(f64, f64)>> {
+        match self.shape.depth {
+            Some(depth) => depth.turn.cube(),
+            None => self.shape.projection.graticule(),
+        }
     }
 
     pub fn full(&self, axes: Axes) -> View {
@@ -94,6 +156,108 @@ impl Series {
 
     pub fn central(&self, axes: Axes) -> View {
         oriented(axes, self.x.central, self.y.central)
+    }
+}
+
+/// The shape a plot can use. A 3-D plot is neither projected nor drawn with arrows. A projection
+/// applies only to a longitude and latitude pair, and arrows only to a flat plot, since neither
+/// a projection nor a turn keeps the direction of a vector.
+pub fn applied(table: &Table, axes: Axes, wanted: Shape) -> Shape {
+    if wanted.depth.is_some() {
+        return Shape {
+            projection: Projection::Plane,
+            arrows: None,
+            ..wanted
+        };
+    }
+
+    let (x, y) = (
+        &table.columns()[axes.x.column],
+        &table.columns()[axes.y.column],
+    );
+    let projection = match diagram(x, y) {
+        Diagram::Sky => wanted.projection,
+        Diagram::ColourMagnitude | Diagram::Scatter => Projection::Plane,
+    };
+
+    Shape {
+        projection,
+        depth: None,
+        arrows: wanted.arrows.filter(|_| projection.is_plane()),
+    }
+}
+
+fn visible(source: &Source, column: usize) -> (Vec<f64>, usize) {
+    let mut plain = source.data.table.columns()[column].values().into_owned();
+
+    let hidden = match &source.rows {
+        Some(rows) => {
+            for (value, &shown) in plain.iter_mut().zip(rows.mask()) {
+                if !shown {
+                    *value = f64::NAN;
+                }
+            }
+            plain.len() - rows.count()
+        }
+        None => 0,
+    };
+
+    (plain, hidden)
+}
+
+fn project(source: &Source, axes: Axes, projection: Projection) -> (Values, Values) {
+    let (longitudes, hidden) = visible(source, axes.x.column);
+    let (latitudes, _) = visible(source, axes.y.column);
+
+    let (x, y): (Vec<f64>, Vec<f64>) = longitudes
+        .iter()
+        .zip(&latitudes)
+        .map(|(&longitude, &latitude)| projection.project(longitude, latitude))
+        .unzip();
+
+    (
+        Values::from_values(source, axes.x.column, x, hidden, None),
+        Values::from_values(source, axes.y.column, y, hidden, None),
+    )
+}
+
+fn turn(source: &Source, axes: Axes, depth: Depth) -> (Values, Values) {
+    let (across, hidden) = visible(source, axes.x.column);
+    let (up, _) = visible(source, axes.y.column);
+    let (deep, _) = visible(source, depth.column);
+    let (across, up, deep) = (unit(&across), unit(&up), unit(&deep));
+
+    let (x, y): (Vec<f64>, Vec<f64>) = (0..across.len())
+        .map(|row| depth.turn.place([across[row], up[row], deep[row]]))
+        .unzip();
+
+    (
+        Values::from_values(source, axes.x.column, x, hidden, None),
+        Values::from_values(source, axes.y.column, y, hidden, None),
+    )
+}
+
+fn arrows(source: &Source, [across, up]: [usize; 2]) -> Arrows {
+    let (across, _) = visible(source, across);
+    let (up, _) = visible(source, up);
+
+    let mut lengths: Vec<f64> = across
+        .iter()
+        .zip(&up)
+        .map(|(a, u)| a.hypot(*u))
+        .filter(|length| length.is_finite() && *length > 0.0)
+        .collect();
+    let typical = if lengths.is_empty() {
+        1.0
+    } else {
+        let at = ((lengths.len() - 1) as f64 * TYPICAL_SHARE) as usize;
+        *lengths.select_nth_unstable_by(at, f64::total_cmp).1
+    };
+
+    Arrows {
+        across,
+        up,
+        typical,
     }
 }
 

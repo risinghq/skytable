@@ -1,8 +1,12 @@
-# The Gaia archive
+# The archives
 
-**Archivo** opens the panel that queries the ESA Gaia archive. In an empty
-window, **Consultar el archivo de Gaia** opens it too. The panel needs network
-access.
+**Archivo** opens the panel that queries the ESA Gaia archive or the CDS VizieR
+service. In an empty window, **Consultar el archivo de Gaia** opens it too. The
+panel needs network access.
+
+Under **Servicio**, **Gaia DR3** queries the Gaia archive and **VizieR** queries
+any VizieR catalogue. Both speak ADQL over TAP, so the form, the query box and
+the row limit work the same way.
 
 ![The archive panel with a cone round sigma Orionis and its result](images/archive.png)
 
@@ -31,6 +35,13 @@ The form knows these clusters:
 
 Names match without regard to case or spaces. Decimals take a point or a comma.
 
+Any other name goes to the CDS [Sesame](https://cds.unistra.fr/cgi-bin/Sesame)
+resolver, which asks Simbad, NED and VizieR in turn. While it looks, the panel
+says **Buscando el nombre en Sesame…**. A found object fills in its centre and
+keeps the radius you typed, or 0.2° when the field is empty. It sets no parallax
+cut. A name Sesame does not know, or a failed lookup, is named in red, and you
+can type the centre yourself.
+
 The query selects the columns the plots use: `source_id`, `ra`, `dec`,
 `parallax`, `parallax_error`, `pmra`, `pmdec`, `phot_g_mean_mag`, `bp_rp` and
 `ruwe`. M4 writes this:
@@ -46,6 +57,27 @@ WHERE 1 = CONTAINS(
 A value the form cannot use is named in red under the fields, and the ADQL box
 is left as it was.
 
+## Search a VizieR catalogue
+
+With **VizieR** chosen, type the catalogue's table under **Tabla de VizieR**,
+such as `II/246/out` for 2MASS, the default. The form writes a cone search on
+the table's `RAJ2000` and `DEJ2000` columns and returns all its columns:
+
+```sql
+SELECT *
+FROM "II/246/out"
+WHERE 1 = CONTAINS(
+    POINT('ICRS', RAJ2000, DEJ2000),
+    CIRCLE('ICRS', 84.68652243, -2.60007866, 0.2))
+```
+
+The table must have those two columns. VizieR tables carry no Gaia parallax or
+RUWE, so the form refuses those cuts. Write any other query in the ADQL box.
+
+The automated tests reach VizieR through a local stand-in that answers like the
+service. The live service was down while the tests were written, so they do not
+prove that a given table answers.
+
 ## Run a query
 
 1. Write or edit the query under **Consulta ADQL**.
@@ -58,11 +90,12 @@ While the archive works, the panel shows the job's phase and the seconds since
 the query was sent. During the download it also counts the rows received out of
 the result's total. **Cancelar** stops the query.
 
-The result opens as a new table, named after the query's number: `gaia-1.fits`,
-`gaia-2.fits` and so on. It stays in memory until [export](export.md) writes it
-to a file. Its columns keep the units the archive gives them. A column the query
-computes, such as `g_abs`, has none. When its name ends in `_abs` or `_mag`,
-skytable gives it the unit `mag`, so its axis grows downward like any magnitude.
+The result opens as a new table, named after the service and the query's number:
+`gaia-1.fits`, `vizier-2.fits` and so on. It stays in memory until
+[export](export.md) writes it to a file. Its columns keep the units the archive
+gives them. A column the query computes, such as `g_abs`, has none. When its
+name ends in `_abs` or `_mag`, skytable gives it the unit `mag`, so its axis
+grows downward like any magnitude.
 
 The [workflows](workflows/README.md) give more queries.
 
@@ -78,5 +111,5 @@ The panel keeps the form, the query and the limit until the app closes.
 
 ## Privacy
 
-Queries are anonymous. Each request names the client as `skytable` and its
-version, and carries no personal data.
+Queries and name lookups are anonymous. Each request names the client as
+`skytable` and its version, and carries no personal data.

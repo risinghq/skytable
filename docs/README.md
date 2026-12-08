@@ -3,7 +3,7 @@
 - [Installation](installation.md)
 - Usage
   - [Tables](tables.md)
-  - [The Gaia archive](archive.md)
+  - [The archives](archive.md)
   - [Plots and the histogram](plots.md)
   - [Selections](selections.md)
   - [Calculated columns and filters](columns-and-filters.md)

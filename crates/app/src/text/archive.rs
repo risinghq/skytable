@@ -45,15 +45,35 @@ pub const DOWNLOADING: &str = "Descargando el resultado…";
 pub const CANCELLED: &str = "Consulta cancelada.";
 pub const LIMIT_REACHED_TITLE: &str = "Resultado truncado";
 
+pub const SERVICE: &str = "Servicio";
+pub const SERVICE_GAIA: &str = "Gaia DR3";
+pub const SERVICE_VIZIER: &str = "VizieR";
+pub const VIZIER_TABLE: &str = "Tabla de VizieR";
+pub const VIZIER_HINT: &str = "Busca en la tabla de VizieR que escriba, como II/246/out (2MASS), en las columnas RAJ2000 y DEJ2000. La tabla debe tenerlas.";
+pub const VIZIER_NO_CUTS: &str =
+    "VizieR no tiene paralaje ni RUWE para filtrar. Deje esos campos vacíos.";
+pub const NO_VIZIER_TABLE: &str = "Escriba el nombre de una tabla de VizieR.";
+pub const LOOKING_UP: &str = "Buscando el nombre en Sesame…";
+
 pub fn cluster_hint(names: &[&str]) -> String {
     format!(
-        "Buscar rellena el centro y el radio. Se conocen {}.",
+        "Se conocen {}. Otro nombre se busca en Sesame (CDS).",
         names.join(", ")
     )
 }
 
 pub fn unknown_cluster(name: &str) -> String {
-    format!("No se conoce «{name}». Escriba ra, dec y el radio.")
+    format!("Ni la tabla ni Sesame conocen «{name}». Escriba ra, dec y el radio.")
+}
+
+pub fn resolver_error(error: &Error) -> String {
+    match error {
+        Error::Status { status } => format!(
+            "Sesame respondió con el estado HTTP {status}. Vuelva a intentarlo más tarde o escriba ra y dec."
+        ),
+        _ => "No se pudo consultar Sesame. Compruebe la conexión a internet o escriba ra y dec."
+            .into(),
+    }
 }
 
 pub fn limit_hint() -> String {
@@ -105,16 +125,16 @@ pub fn limit_reached(limit: u64) -> String {
 
 pub fn archive_error(error: &Error) -> String {
     match error {
-        Error::Query { message } => format!("El archivo de Gaia rechazó la consulta: {message}"),
+        Error::Query { message } => format!("El archivo rechazó la consulta: {message}"),
         Error::Status { status } => format!(
-            "El archivo de Gaia respondió con el estado HTTP {status}. Vuelva a intentarlo más tarde."
+            "El archivo respondió con el estado HTTP {status}. Vuelva a intentarlo más tarde."
         ),
-        Error::Network(_) => "No se pudo conectar con el archivo de Gaia. Compruebe la conexión a internet y vuelva a intentarlo.".into(),
-        Error::Protocol(_) => "El archivo de Gaia dio una respuesta que skytable no entiende. Vuelva a intentarlo más tarde.".into(),
-        Error::Aborted => "El archivo de Gaia detuvo la consulta. Vuelva a ejecutarla.".into(),
-        Error::Archived => "El archivo de Gaia ya no guarda el resultado. Vuelva a ejecutar la consulta.".into(),
+        Error::Network(_) => "No se pudo conectar con el archivo. Compruebe la conexión a internet y vuelva a intentarlo.".into(),
+        Error::Protocol(_) => "El archivo dio una respuesta que skytable no entiende. Vuelva a intentarlo más tarde.".into(),
+        Error::Aborted => "El archivo detuvo la consulta. Vuelva a ejecutarla.".into(),
+        Error::Archived => "El archivo ya no guarda el resultado. Vuelva a ejecutar la consulta.".into(),
         Error::Stalled { phase } => format!(
-            "La consulta quedó parada en el archivo de Gaia, en la fase {}, y no terminará. Vuelva a ejecutarla.",
+            "La consulta quedó parada en el archivo, en la fase {}, y no terminará. Vuelva a ejecutarla.",
             format!("{phase:?}").to_uppercase()
         ),
         Error::Cancelled => CANCELLED.into(),

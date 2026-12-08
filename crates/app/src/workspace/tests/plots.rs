@@ -3,12 +3,13 @@ use gpui::{
     TestAppContext, point, px, size,
 };
 use skytable_core::figure::Figure;
-use skytable_core::plot::Scale;
+use skytable_core::plot::{Diagram, Projection, Scale, Turn, diagram};
 
 use super::archive::{press, replace};
 use super::{Opened, bounds, document, drag, open, settle};
-use crate::document::Pane;
+use crate::document::{Pane, Which};
 use crate::theme::Ink;
+use crate::workspace::menu::{Extra, Field};
 use crate::{plot, text};
 
 #[derive(Clone, Copy)]
@@ -110,7 +111,7 @@ fn dispatch(opened: &mut Opened, events: Vec<PlatformInput>) {
 }
 
 fn tall(opened: &mut Opened) {
-    opened.cx.simulate_resize(size(px(1600.0), px(2400.0)));
+    opened.cx.simulate_resize(size(px(1600.0), px(3200.0)));
     settle(&mut opened.cx);
 }
 
@@ -395,4 +396,158 @@ fn the_histogram_normalises_and_fits_a_gaussian(cx: &mut TestAppContext) {
         view(&mut opened, Pane::Histogram, Of::Full),
         "a double click shows every row"
     );
+}
+
+#[gpui::test]
+fn the_sky_plot_is_drawn_in_a_projection_and_a_lasso_still_selects(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    tall(&mut opened);
+    press(&mut opened, "plot-settings");
+
+    let doc = document(&mut opened);
+    let sky = doc.read_with(&opened.cx, |document, _| {
+        document
+            .plots
+            .iter()
+            .position(|plot| {
+                let columns = document.data.table.columns();
+                diagram(&columns[plot.axes.x.column], &columns[plot.axes.y.column]) == Diagram::Sky
+            })
+            .expect("a sky plot")
+    });
+    let choose: &'static str = format!("projection-{sky}-Mollweide").leak();
+    let plane: &'static str = format!("projection-{sky}-Plana").leak();
+    let drawing: &'static str = format!("plot-{sky}").leak();
+    press(&mut opened, choose);
+
+    doc.read_with(&opened.cx, |document, _| {
+        let series = document.plots[sky].series.as_ref().expect("a series");
+
+        assert_eq!(series.shape.projection, Projection::Mollweide);
+        assert!(
+            series.x.values.iter().all(|x| x.is_nan() || x.abs() <= 2.0),
+            "longitudes land inside the ellipse"
+        );
+        assert!(
+            series.y.values.iter().all(|y| y.is_nan() || y.abs() <= 1.0),
+            "latitudes land inside the ellipse"
+        );
+    });
+
+    lasso(&mut opened, drawing);
+    assert!(
+        super::selection(&mut opened).count() > 0,
+        "a lasso on the projected sky selects rows"
+    );
+
+    press(&mut opened, plane);
+    doc.read_with(&opened.cx, |document, _| {
+        let series = document.plots[sky].series.as_ref().expect("a series");
+
+        assert_eq!(series.shape.projection, Projection::Plane);
+    });
+}
+
+#[gpui::test]
+fn a_depth_column_turns_a_plot_into_a_cube_that_rotates_and_still_selects(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    tall(&mut opened);
+    press(&mut opened, "plot-settings");
+    let doc = document(&mut opened);
+
+    choose(&mut opened, Field::Extra(0, Extra::Depth), "parallax");
+    let flat_x = doc.read_with(&opened.cx, |document, _| {
+        let series = document.plots[0].series.as_ref().expect("a series");
+
+        assert!(series.shape.depth.is_some(), "the series has a depth");
+        assert!(!series.flat(), "a 3-D series is not flat");
+        assert_eq!(series.guides().len(), 12, "the cube has twelve edges");
+        series.x.values.clone()
+    });
+
+    press(&mut opened, "turn-0-left");
+    doc.read_with(&opened.cx, |document, _| {
+        let plot = &document.plots[0];
+        let series = plot.series.as_ref().expect("a series");
+
+        assert_eq!(plot.turn.yaw, Turn::default().yaw - Turn::STEP);
+        assert_ne!(series.x.values, flat_x, "turning the cube moves the points");
+    });
+
+    lasso(&mut opened, "plot-0");
+    assert!(
+        super::selection(&mut opened).count() > 0,
+        "a lasso on the turned cube selects rows"
+    );
+}
+
+#[gpui::test]
+fn two_arrow_columns_give_the_plot_arrows(cx: &mut TestAppContext) {
+    let mut opened = open(cx);
+    tall(&mut opened);
+    press(&mut opened, "plot-settings");
+    let doc = document(&mut opened);
+    let plane = doc.read_with(&opened.cx, |document, _| {
+        document
+            .plots
+            .iter()
+            .position(|plot| plot.series.as_ref().is_some_and(|series| series.flat()))
+            .expect("a flat plot")
+    });
+    let arrows = |document: &crate::document::Document| {
+        document.plots[plane]
+            .series
+            .as_ref()
+            .expect("a series")
+            .arrows
+            .is_some()
+    };
+
+    choose(
+        &mut opened,
+        Field::Extra(plane, Extra::Arrow(Which::X)),
+        "ra_error",
+    );
+    assert!(
+        !doc.read_with(&opened.cx, |document, _| arrows(document)),
+        "one component draws no arrows"
+    );
+
+    choose(
+        &mut opened,
+        Field::Extra(plane, Extra::Arrow(Which::Y)),
+        "dec_error",
+    );
+    assert!(
+        doc.read_with(&opened.cx, |document, _| arrows(document)),
+        "both components draw arrows"
+    );
+}
+
+fn choose(opened: &mut Opened, field: Field, option: &str) {
+    let field: &'static str = format!("menu-field-{}", field.index()).leak();
+    let option: &'static str = format!("menu-option-{option}").leak();
+    press(opened, field);
+    press(opened, option);
+}
+
+fn lasso(opened: &mut Opened, drawing: &'static str) {
+    let plot = bounds(opened, drawing);
+    let at = |fx: f32, fy: f32| {
+        point(
+            plot.left() + plot.size.width * fx,
+            plot.top() + plot.size.height * fy,
+        )
+    };
+    let corners = [(0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75)];
+    let gesture = std::iter::once(super::down(at(0.25, 0.25)))
+        .chain(corners.map(|(fx, fy)| drag(at(fx, fy))))
+        .chain([super::up(at(0.25, 0.75))]);
+    opened.cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        for event in gesture {
+            window.dispatch_event(event, cx);
+        }
+    });
+    settle(&mut opened.cx);
 }

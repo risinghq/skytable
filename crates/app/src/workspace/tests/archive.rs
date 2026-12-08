@@ -3,26 +3,26 @@ use std::time::Duration;
 
 use gpui::{Modifiers, TestAppContext};
 use skytable_archive::fake::{self, Archive};
-use skytable_archive::{Client, Phase, Query};
+use skytable_archive::{Client, Error, Phase, Query};
 use skytable_core::fits;
 use skytable_core::table::{Column, Data, Precision, Table};
 
-use super::{Opened, bounds, click, launch, settle};
+use super::{Opened, bounds, click, launch_with, offline, settle};
 use crate::text;
-use crate::workspace::Side;
 use crate::workspace::archive::Outcome;
 use crate::workspace::archive::cone::{self, Cone};
 use crate::workspace::archive::query::Step;
+use crate::workspace::{Services, Side};
 
 const ADQL: &str = "SELECT TOP 5 source_id, ra, dec FROM gaiadr3.gaia_source";
 const FIRST_PAUSE: Duration = Duration::from_millis(250);
 
-fn start(cx: &mut TestAppContext, client: Client) -> Opened {
-    let mut opened = launch(cx, Vec::new(), client);
-    let archive = bounds(&mut opened, "archive");
-    click(&mut opened, archive.center(), Modifiers::none());
+/// The service choice and its hint push the limit field below the fold of the default test
+/// window, so the window is made taller to let a test reach every field.
+const EXTRA_HEIGHT: f32 = 160.0;
 
-    opened
+fn start(cx: &mut TestAppContext, client: Client) -> Opened {
+    start_with(cx, offline(client))
 }
 
 pub(super) fn press(opened: &mut Opened, selector: &'static str) {
@@ -232,7 +232,7 @@ fn a_failed_query_shows_why_and_opens_no_table(cx: &mut TestAppContext) {
 
                 Client::new(&format!("http://{address}/tap")).expect("a valid URL")
             },
-            message: "No se pudo conectar con el archivo de Gaia",
+            message: "No se pudo conectar con el archivo",
             deleted: false,
         },
     ];
@@ -553,8 +553,9 @@ fn the_cone_form_writes_the_query(cx: &mut TestAppContext) {
     ];
 
     for case in cases {
-        let archive = Archive::start();
-        let mut opened = start(cx, archive.client());
+        let mut archive = Archive::start();
+        archive.knows("M99", fake::SESAME_UNKNOWN);
+        let mut opened = start_with(cx, services(&archive));
 
         for act in case.acts {
             match *act {
@@ -581,4 +582,153 @@ fn the_cone_form_writes_the_query(cx: &mut TestAppContext) {
         );
         assert_eq!(step(&mut opened), None, "{}: nothing is sent", case.name);
     }
+}
+
+fn services(archive: &Archive) -> Services {
+    Services {
+        gaia: archive.client(),
+        vizier: archive.client(),
+        names: archive.resolver(),
+    }
+}
+
+fn start_with(cx: &mut TestAppContext, services: Services) -> Opened {
+    let mut opened = launch_with(cx, Vec::new(), services);
+
+    let size = opened.cx.update(|window, _| window.viewport_size());
+    opened
+        .cx
+        .simulate_resize(gpui::size(size.width, size.height + gpui::px(EXTRA_HEIGHT)));
+    settle(&mut opened.cx);
+
+    let panel = bounds(&mut opened, "archive");
+    click(&mut opened, panel.center(), Modifiers::none());
+
+    opened
+}
+
+fn cone_errors(opened: &mut Opened) -> Vec<String> {
+    opened.workspace.read_with(&opened.cx, |workspace, _| {
+        workspace.archive.cone.errors.clone()
+    })
+}
+
+#[gpui::test]
+fn a_name_the_table_lacks_is_resolved_by_sesame(cx: &mut TestAppContext) {
+    let mut archive = Archive::start();
+    archive.knows("Sigma%20Ori%20E", fake::SESAME_FOUND);
+    let mut opened = start_with(cx, services(&archive));
+
+    replace(&mut opened, "cluster-input", "Sigma Ori E");
+    press(&mut opened, "find-cluster");
+
+    let expected = Cone {
+        ra: 84.68652243,
+        dec: -2.60007866,
+        radius: cone::OBJECT_RADIUS,
+        parallax: None,
+        ruwe: None,
+    };
+    assert_eq!(adql(&mut opened), expected.adql());
+    assert_eq!(cone_errors(&mut opened), Vec::<String>::new());
+    assert!(opened.cx.debug_bounds("looking-up").is_none());
+}
+
+#[gpui::test]
+fn a_resolved_name_keeps_the_typed_radius(cx: &mut TestAppContext) {
+    let mut archive = Archive::start();
+    archive.knows("Sigma%20Ori%20E", fake::SESAME_FOUND);
+    let mut opened = start_with(cx, services(&archive));
+
+    replace(&mut opened, "cone-radius", "2");
+    replace(&mut opened, "cluster-input", "Sigma Ori E");
+    press(&mut opened, "find-cluster");
+
+    let written = adql(&mut opened);
+    assert!(
+        written.contains("CIRCLE('ICRS', 84.68652243, -2.60007866, 2)"),
+        "{written}"
+    );
+}
+
+#[gpui::test]
+fn an_unreachable_resolver_shows_an_error_and_keeps_the_form(cx: &mut TestAppContext) {
+    let mut opened = start_with(cx, offline(Archive::start().client()));
+
+    replace(&mut opened, "cluster-input", "Sigma Ori E");
+    press(&mut opened, "find-cluster");
+
+    assert_eq!(
+        cone_errors(&mut opened),
+        [text::resolver_error(&Error::Aborted)]
+    );
+    assert_eq!(adql(&mut opened), "");
+}
+
+#[gpui::test]
+fn vizier_writes_a_cone_on_the_table_it_is_given(cx: &mut TestAppContext) {
+    let archive = Archive::start();
+    let mut opened = start_with(cx, services(&archive));
+
+    press(&mut opened, "service-vizier");
+    replace(&mut opened, "cone-ra", "10");
+    replace(&mut opened, "cone-dec", "-5");
+    replace(&mut opened, "cone-radius", "0.5");
+    press(&mut opened, "write-cone");
+
+    let cone = Cone {
+        ra: 10.0,
+        dec: -5.0,
+        radius: 0.5,
+        parallax: None,
+        ruwe: None,
+    };
+    assert_eq!(adql(&mut opened), cone.adql_vizier("II/246/out"));
+    assert_eq!(cone_errors(&mut opened), Vec::<String>::new());
+}
+
+#[gpui::test]
+fn vizier_refuses_the_gaia_cuts_and_needs_a_table(cx: &mut TestAppContext) {
+    let archive = Archive::start();
+    let mut opened = start_with(cx, services(&archive));
+
+    press(&mut opened, "service-vizier");
+    replace(&mut opened, "cone-ra", "10");
+    replace(&mut opened, "cone-dec", "-5");
+    replace(&mut opened, "cone-radius", "0.5");
+    replace(&mut opened, "cone-parallax", "2");
+    press(&mut opened, "write-cone");
+
+    assert_eq!(cone_errors(&mut opened), [text::VIZIER_NO_CUTS]);
+    assert_eq!(adql(&mut opened), "");
+
+    replace(&mut opened, "cone-parallax", "");
+    replace(&mut opened, "vizier-table", "");
+    press(&mut opened, "write-cone");
+
+    assert_eq!(cone_errors(&mut opened), [text::NO_VIZIER_TABLE]);
+    assert_eq!(adql(&mut opened), "");
+}
+
+#[gpui::test]
+fn a_vizier_query_runs_and_names_its_file_after_the_service(cx: &mut TestAppContext) {
+    let mut archive = Archive::start();
+    let mut opened = start_with(cx, services(&archive));
+
+    press(&mut opened, "service-vizier");
+    replace(&mut opened, "cone-ra", "10");
+    replace(&mut opened, "cone-dec", "-5");
+    replace(&mut opened, "cone-radius", "0.5");
+    press(&mut opened, "write-cone");
+    let written = adql(&mut opened);
+
+    archive.accepts(&written, Query::DEFAULT_LIMIT);
+    archive.phases(&["COMPLETED"]);
+    archive.serves("/results/result", 200, "application/fits", fake::RESULT);
+    archive.deletes();
+
+    press(&mut opened, "run-query");
+    wait(&mut opened, FIRST_PAUSE);
+
+    assert_eq!(tables(&mut opened), ["vizier-1.fits"]);
 }

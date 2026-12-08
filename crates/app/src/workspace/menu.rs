@@ -1,8 +1,10 @@
+use std::time::{Duration, Instant};
+
 use gpui::prelude::FluentBuilder;
 use gpui::{
     Context, Div, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyBinding,
-    ParentElement, Role, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window,
-    actions, anchored, deferred, div, point, px,
+    KeyDownEvent, ParentElement, Role, ScrollHandle, SharedString, StatefulInteractiveElement,
+    Styled, Window, actions, anchored, deferred, div, point, px,
 };
 use skytable_core::table::Table;
 
@@ -17,10 +19,12 @@ actions!(menu, [Previous, Next, First, Last]);
 const CONTEXT: &str = "Menu";
 const MENU_HEIGHT: f32 = 320.0;
 const AXES: usize = 4;
+const TYPE_AHEAD_PAUSE: Duration = Duration::from_millis(800);
 
 const OPERANDS: usize = 2;
+const EXTRAS: usize = 2 * Extra::COUNT;
 
-pub const FIELDS: usize = AXES + 1 + Pick::COUNT + OPERANDS;
+pub const FIELDS: usize = AXES + 1 + Pick::COUNT + OPERANDS + EXTRAS;
 
 pub fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -37,6 +41,26 @@ pub enum Field {
     Histogram,
     Crossmatch(Pick),
     Combine(usize),
+    Extra(usize, Extra),
+}
+
+/// A plot's optional columns. Their menus start with a "none" entry, so entry `i + 1` is column
+/// `i`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extra {
+    Depth,
+    Arrow(Which),
+}
+
+impl Extra {
+    const COUNT: usize = 3;
+
+    fn index(self) -> usize {
+        match self {
+            Extra::Depth => 0,
+            Extra::Arrow(which) => 1 + which as usize,
+        }
+    }
 }
 
 impl Field {
@@ -46,6 +70,9 @@ impl Field {
             Field::Histogram => AXES,
             Field::Crossmatch(pick) => AXES + 1 + pick.index(),
             Field::Combine(slot) => AXES + 1 + Pick::COUNT + slot,
+            Field::Extra(plot, extra) => {
+                AXES + 1 + Pick::COUNT + OPERANDS + plot * Extra::COUNT + extra.index()
+            }
         }
     }
 }
@@ -53,7 +80,53 @@ impl Field {
 pub struct Menu {
     field: Field,
     options: Vec<FocusHandle>,
+    names: Vec<SharedString>,
     scroll: ScrollHandle,
+    typed: Typed,
+}
+
+/// The letters typed while the menu is open. They expire after a pause, so a new word starts a
+/// new search.
+#[derive(Default)]
+struct Typed {
+    text: String,
+    last: Option<Instant>,
+}
+
+impl Typed {
+    fn push(&mut self, letters: &str, now: Instant) -> &str {
+        let expired = self
+            .last
+            .is_none_or(|last| now.duration_since(last) > TYPE_AHEAD_PAUSE);
+        if expired {
+            self.text.clear();
+        }
+
+        self.text.push_str(letters);
+        self.last = Some(now);
+
+        &self.text
+    }
+}
+
+/// The index of the first name that starts with the typed letters, ignoring case. A search for a
+/// word already matched by the current option stays on it.
+fn type_ahead(names: &[SharedString], typed: &str, from: usize) -> Option<usize> {
+    let typed = typed.to_lowercase();
+    let starts = |name: &SharedString| name.to_lowercase().starts_with(&typed);
+
+    let after = names
+        .iter()
+        .enumerate()
+        .skip(from)
+        .find(|(_, name)| starts(name));
+    let before = names
+        .iter()
+        .enumerate()
+        .take(from)
+        .find(|(_, name)| starts(name));
+
+    after.or(before).map(|(index, _)| index)
 }
 
 pub struct Entry {
@@ -89,10 +162,12 @@ impl Workspace {
         &mut self,
         field: Field,
         current: Option<usize>,
-        count: usize,
+        names: Vec<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let count = names.len();
+
         if self.menu.as_ref().is_some_and(|menu| menu.field == field) {
             self.close_menu(window, cx);
             return;
@@ -113,7 +188,9 @@ impl Workspace {
         self.menu = Some(Menu {
             field,
             options,
+            names,
             scroll,
+            typed: Typed::default(),
         });
         cx.notify();
     }
@@ -147,6 +224,26 @@ impl Workspace {
         cx.notify();
     }
 
+    fn type_in_menu(&mut self, letters: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(menu) = &mut self.menu else {
+            return;
+        };
+
+        let from = menu
+            .options
+            .iter()
+            .position(|option| option.is_focused(window))
+            .unwrap_or(0);
+        let typed = menu.typed.push(letters, Instant::now());
+        let Some(target) = type_ahead(&menu.names, typed, from) else {
+            return;
+        };
+
+        menu.options[target].focus(window, cx);
+        menu.scroll.scroll_to_item(target);
+        cx.notify();
+    }
+
     fn choose(&mut self, field: Field, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.close_menu(window, cx);
 
@@ -167,6 +264,16 @@ impl Workspace {
             }
             Field::Crossmatch(pick) => self.pick(pick, index, cx),
             Field::Combine(slot) => self.choose_operand(slot, index, cx),
+            Field::Extra(plot, extra) => {
+                let column = index.checked_sub(1);
+
+                if let Some(doc) = self.document() {
+                    doc.update(cx, |document, cx| match extra {
+                        Extra::Depth => document.set_depth(plot, column, cx),
+                        Extra::Arrow(which) => document.set_arrow(plot, which, column, cx),
+                    });
+                }
+            }
         }
     }
 }
@@ -186,7 +293,7 @@ impl Picker {
         let menu = workspace.menu.as_ref().filter(|menu| menu.field == field);
         let open = menu.is_some();
         let key = field.index();
-        let count = entries.len();
+        let names: Vec<SharedString> = entries.iter().map(|entry| entry.name.clone()).collect();
         let shown = current.and_then(|index| entries.get(index)).map_or_else(
             || SharedString::from(placeholder),
             |entry| entry.name.clone(),
@@ -218,7 +325,7 @@ impl Picker {
             .hover(|style| style.bg(theme::neutral(3)))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, window, cx| {
-                this.toggle_menu(field, current, count, window, cx);
+                this.toggle_menu(field, current, names.clone(), window, cx);
             }))
             .child(
                 div()
@@ -330,6 +437,14 @@ fn options(
                     }))
                     .on_action(cx.listener(|this, _: &Last, window, cx| {
                         this.move_in_menu(isize::MAX, window, cx);
+                    }))
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        let keystroke = &event.keystroke;
+                        let plain = !keystroke.modifiers.control && !keystroke.modifiers.platform;
+
+                        if let Some(letters) = keystroke.key_char.as_deref().filter(|_| plain) {
+                            this.type_in_menu(letters, window, cx);
+                        }
                     }))
                     .track_scroll(&menu.scroll)
                     .occlude()

@@ -53,6 +53,15 @@ pub fn rulers(scale: Scale, target: usize, axis: &Values) -> Vec<Ruler> {
         .collect()
 }
 
+/// The rulers of a series. A projected or turned plot has no linear axes, so it has none.
+pub fn series_rulers(flat: bool, scale: Scale, target: usize, axis: &Values) -> Vec<Ruler> {
+    if flat {
+        rulers(scale, target, axis)
+    } else {
+        Vec::new()
+    }
+}
+
 pub fn paint(area: Bounds<Pixels>, x: &Axis, y: &Axis, window: &mut Window, cx: &mut App) {
     let line = theme::neutral(8);
     let muted = theme::neutral(11);

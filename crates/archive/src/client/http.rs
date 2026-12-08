@@ -11,7 +11,7 @@ pub const USER_AGENT: &str = concat!("skytable/", env!("CARGO_PKG_VERSION"));
 const CONNECT: Duration = Duration::from_secs(20);
 const READ: Duration = Duration::from_secs(60);
 
-pub(super) fn agent() -> Agent {
+pub(crate) fn agent() -> Agent {
     Agent::config_builder()
         .user_agent(USER_AGENT)
         .http_status_as_error(false)
@@ -27,7 +27,7 @@ pub(super) fn get(agent: &Agent, url: &Url) -> Result<Response<Body>, Error> {
     check(response)
 }
 
-pub(super) fn get_text(agent: &Agent, url: &Url) -> Result<String, Error> {
+pub(crate) fn get_text(agent: &Agent, url: &Url) -> Result<String, Error> {
     let mut response = get(agent, url)?;
 
     Ok(response.body_mut().read_to_string()?)

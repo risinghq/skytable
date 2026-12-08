@@ -32,7 +32,26 @@ WHERE 1 = CONTAINS(
 
         adql
     }
+
+    /// A cone search of one VizieR table, on the J2000 position columns most tables carry. The
+    /// Gaia cuts do not apply, so the caller refuses them first.
+    pub fn adql_vizier(&self, table: &str) -> String {
+        format!(
+            "SELECT *
+FROM \"{}\"
+WHERE 1 = CONTAINS(
+    POINT('ICRS', RAJ2000, DEJ2000),
+    CIRCLE('ICRS', {}, {}, {}))",
+            table.replace('"', "\"\""),
+            self.ra,
+            self.dec,
+            self.radius
+        )
+    }
 }
+
+/// The radius a cone gets for a name the resolver found, when the form has none.
+pub const OBJECT_RADIUS: f64 = 0.2;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cluster {

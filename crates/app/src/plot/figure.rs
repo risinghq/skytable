@@ -9,9 +9,11 @@ use skytable_core::select::Selection;
 
 use super::axes::{self, Ruler};
 use super::histogram::{self, CURVE_WIDTH, OUTLINE_WIDTH, Options, Shape};
-use super::{dot, heading};
+use super::{arrows, dot, graticule, heading};
 use crate::document::{Document, Layer, Pane, Series, Values, fitted_counts, shade_layers};
 use crate::{text, theme};
+
+const GUIDE_WIDTH: f32 = 1.0;
 
 pub struct Sketch {
     title: String,
@@ -107,8 +109,29 @@ impl Sketch {
                 .with_dots(dot(layout.scale));
 
                 figure.body = Body::Density(shade_layers(&density, &self.layers));
-                figure.x = axis(&series.x.label, axes::rulers(view.x, x_target, &series.x));
-                figure.y = axis(&series.y.label, axes::rulers(view.y, y_target, &series.y));
+                let flat = series.flat();
+                figure.x = axis(
+                    &series.x.label,
+                    axes::series_rulers(flat, view.x, x_target, &series.x),
+                );
+                figure.y = axis(
+                    &series.y.label,
+                    axes::series_rulers(flat, view.y, y_target, &series.y),
+                );
+
+                let size = (f64::from(area.width), f64::from(area.height));
+                let guides = graticule::lines(series.guides(), view);
+                let drawn = arrows::segments(&series, view, size);
+                figure.lines = [(guides, theme::neutral(6)), (drawn, theme::neutral(11))]
+                    .into_iter()
+                    .flat_map(|(runs, colour)| {
+                        runs.into_iter().map(move |run| Line {
+                            points: run.into_iter().map(|(x, y)| (x, 1.0 - y)).collect(),
+                            width: GUIDE_WIDTH,
+                            colour: bytes(colour),
+                        })
+                    })
+                    .collect();
             }
             Kind::Histogram {
                 values,

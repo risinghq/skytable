@@ -39,7 +39,9 @@ mas, about 440 pc.
 
 That is below Caballero's 2.56 mas. The cuts keep field stars, which pull the
 mean down. Caballero's value comes from 281 known members of the cluster, not
-from a cut in Gaia, and skytable cannot fetch a member list from VizieR. Tighter
-Gaia-only cuts bring the mean to 2.38–2.43 mas.
+from a cut in Gaia. Tighter Gaia-only cuts bring the mean to 2.38–2.43 mas. The
+[archive panel](../archive.md) can now query VizieR, where a published member
+list lives, and [crossmatch](../crossmatch.md) it with the Gaia cone. That path
+is not measured yet: VizieR's TAP service did not answer while it was built.
 
 The workflow test takes 11 actions and about 12 s, of which 8 s is the query.
