@@ -134,7 +134,11 @@ pub fn read_error(name: &str, error: &ReadError) -> String {
         }
         ReadError::Io(_) => "no se pudo leer el archivo".into(),
         ReadError::Fits(_) => "no es un archivo FITS válido".into(),
-        ReadError::NoTable => "el archivo no contiene una tabla binaria".into(),
+        ReadError::NoTable => "el archivo no contiene una tabla".into(),
+        ReadError::VoTable(_) => "no es un archivo VOTable válido".into(),
+        ReadError::Serialization(form) => {
+            format!("el VOTable guarda sus filas como {form}, y solo se lee TABLEDATA")
+        }
         ReadError::TooLarge { .. } => {
             "la cabecera describe más filas de las que contiene el archivo".into()
         }
@@ -148,11 +152,10 @@ pub fn read_error(name: &str, error: &ReadError) -> String {
 }
 
 pub const OPEN: &str = "Abrir archivo…";
-pub const OPEN_TITLE: &str = "Abrir una tabla FITS";
-pub const FITS_FILTER: &str = "Tablas FITS";
+pub const OPEN_TITLE: &str = "Abrir una tabla FITS o VOTable";
+pub const TABLE_FILTER: &str = "Tablas FITS y VOTable";
 pub const ALL_FILTER: &str = "Todos los archivos";
-pub const START: &str =
-    "Abra un archivo FITS con una tabla binaria o consulte el archivo de Gaia para empezar.";
+pub const START: &str = "Abra una tabla FITS o VOTable o consulte el archivo de Gaia para empezar.";
 pub const HINT: &str = "Dibuje un lazo en un gráfico, arrastre un intervalo en el histograma o pulse filas de la tabla para seleccionar";
 
 pub const DISMISS: &str = "Cerrar aviso";

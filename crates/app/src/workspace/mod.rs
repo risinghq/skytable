@@ -186,7 +186,10 @@ impl Workspace {
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = AsyncFileDialog::new()
             .set_title(text::OPEN_TITLE)
-            .add_filter(text::FITS_FILTER, &["fits", "fit", "fts"])
+            .add_filter(
+                text::TABLE_FILTER,
+                &["fits", "fit", "fts", "vot", "votable", "xml"],
+            )
             .add_filter(text::ALL_FILTER, &["*"])
             .set_parent(window)
             .pick_file();

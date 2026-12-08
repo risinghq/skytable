@@ -1,7 +1,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use skytable_core::fits::{self, ReadError};
+use skytable_core::fits::ReadError;
+use skytable_core::open;
 use skytable_core::plot::{Axes, Axis, defaults};
 use skytable_core::table::{Stats, Table};
 
@@ -55,7 +56,7 @@ pub struct Loaded {
 }
 
 pub fn load(path: &Path, truncated: bool) -> Result<Loaded, ReadError> {
-    let document = fits::read_path(path)?;
+    let document = open::read_path(path)?;
 
     Ok(Loaded::from_file(
         path,

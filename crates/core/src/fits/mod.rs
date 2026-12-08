@@ -1,7 +1,6 @@
 mod form;
 pub(crate) mod header;
 mod read;
-mod votable;
 mod write;
 
 pub use header::TextProblem;
