@@ -29,11 +29,16 @@ column statistics and exported tables keep the unit as the file wrote it.
 
 ## Sky projections
 
-A plot of a sky position pair, such as `ra` and `dec` or `l` and `b`, offers a
-**Proyección**: **Plana**, the default, **Mollweide** or **Aitoff**. The two
-projections draw the whole sky in an ellipse with a graticule every 30°, with
-longitude growing leftward. The lasso, the zoom and the PNG export act on the
-ellipse. The ellipse fills the plot, so it stretches with the window's shape.
+A plot of a sky position pair offers a **Proyección**: **Plana**, the default,
+**Mollweide** or **Aitoff**. The two projections draw the whole sky in an
+ellipse with a graticule every 30°, with longitude growing leftward. The lasso,
+the zoom and the PNG export act on the ellipse. The ellipse fills the plot, so
+it stretches with the window's shape.
+
+A sky position pair is a known pair such as `ra` and `dec`, `RA_ICRS` and
+`DE_ICRS` or `l` and `b`. Two columns in `deg` that start with `ra` and with
+`dec` or `de` and share the rest of the name are a pair too, such as VizieR's
+`RAdeg` and `DEdeg` or a calculated `ra_shift` and `dec_shift`.
 
 ## 3-D plots
 

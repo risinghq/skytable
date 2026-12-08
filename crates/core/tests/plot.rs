@@ -1,5 +1,7 @@
 use skytable_core::fits;
-use skytable_core::plot::{Axes, Axis, Counts, Gaussian, Histogram, Scale, View, defaults, period};
+use skytable_core::plot::{
+    Axes, Axis, Counts, Gaussian, Histogram, Scale, View, defaults, period, sky,
+};
 use skytable_core::sample::{self, SampleColumn, Values};
 use skytable_core::select::Selection;
 use skytable_core::table::Table;
@@ -119,7 +121,64 @@ fn wraps_only_longitudes_in_degrees() {
     for (name, unit, want) in cases {
         let table = table(&[column(name, unit, vec![1.0, 2.0])]);
 
-        assert_eq!(period(&table.columns()[0]), want, "{name} in {unit:?}");
+        assert_eq!(period(&table, 0), want, "{name} in {unit:?}");
+    }
+}
+
+#[test]
+fn finds_a_sky_pair_by_a_shared_suffix() {
+    type Named<'a> = (&'a str, Option<&'a str>);
+    type Case<'a> = (&'a str, Vec<Named<'a>>, Option<(&'a str, &'a str)>);
+    let deg = Some("deg");
+    let cases: [Case; 5] = [
+        (
+            "VizieR",
+            vec![("RAdeg", deg), ("DEdeg", deg)],
+            Some(("RAdeg", "DEdeg")),
+        ),
+        (
+            "a calculated pair",
+            vec![("ra_shift", deg), ("dec_shift", deg)],
+            Some(("ra_shift", "dec_shift")),
+        ),
+        (
+            "the plain pair first",
+            vec![
+                ("ra_shift", deg),
+                ("dec_shift", deg),
+                ("ra", deg),
+                ("dec", deg),
+            ],
+            Some(("ra", "dec")),
+        ),
+        (
+            "suffixes differ",
+            vec![("ra_shift", deg), ("dec", deg)],
+            None,
+        ),
+        (
+            "no units",
+            vec![("ra_shift", None), ("dec_shift", None)],
+            None,
+        ),
+    ];
+
+    for (name, columns, want) in cases {
+        let samples: Vec<SampleColumn> = columns
+            .iter()
+            .map(|&(name, unit)| column(name, unit, vec![1.0, 2.0]))
+            .collect();
+        let table = table(&samples);
+        let found = sky(&table);
+        let got = found.map(|(x, y)| {
+            let columns = table.columns();
+            (columns[x].name.as_str(), columns[y].name.as_str())
+        });
+
+        assert_eq!(got, want, "{name}");
+        if let Some((x, _)) = found {
+            assert_eq!(period(&table, x), Some(360.0), "{name} wraps");
+        }
     }
 }
 

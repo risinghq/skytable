@@ -43,9 +43,14 @@ then what changes its result, then what slows it.
 | Rank | Gap                                                              | Workflows hurt | Effect                                                                                                               |
 | ---- | ---------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------- |
 | 2    | No CDS X-Match service and no TAP service beyond Gaia and VizieR | sigma Ori      | The sigma Ori member list is a VizieR query plus a local crossmatch, not yet measured. The result stays at 2.28 mas. |
-| 10   | The crossmatch panel does not pick a renamed position column     | crossmatch     | `ra_shift` is chosen by hand, with type-ahead.                                                                       |
 | 17   | No release download                                              | all            | CI keeps a Windows build for 14 days. Elsewhere skytable is built from source. TOPCAT is one Java file.              |
 
 The 3-D plot, arrows, VizieR, the Sesame name resolver, sky projections, a
 pinned **Cruzar** button and type-ahead in column lists closed the other ranked
 gaps.
+
+Rank 10 was the crossmatch panel picking `ra` over a calculated `ra_shift`.
+TOPCAT does the same: its column selector guesses by UCD and then by the first
+name that starts with `ra`. skytable now also pairs columns by a shared suffix,
+such as `RAdeg` and `DEdeg`, so a renamed pair is found. A single renamed column
+is still picked by hand.

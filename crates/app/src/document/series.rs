@@ -31,10 +31,9 @@ pub struct Values {
 
 impl Values {
     pub fn new(source: &Source, column: usize) -> Self {
-        let from = &source.data.table.columns()[column];
         let (plain, hidden) = visible(source, column);
 
-        let period = period(from);
+        let period = period(&source.data.table, column);
         let values = period
             .and_then(|period| unwrap(&plain, period))
             .unwrap_or(plain);

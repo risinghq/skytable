@@ -30,8 +30,9 @@ arcsec.
 3. Press **Exportar** and **Crear tabla**. The copy opens as `gaia-1-copia`.
 4. Press **Cruce**. Set **Tabla A** to `gaia-1.fits` and **Tabla B** to
    `gaia-1-copia`. For table B, set the longitude to `ra_shift`: the panel picks
-   `ra` by default. Keep **Radio** at 1.0 and **Mejor coincidencia por fila de
-   A**, and press **Cruzar**.
+   `ra` by default, as TOPCAT does, since `ra_shift` has no `dec_shift` to pair
+   with. Keep **Radio** at 1.0 and **Mejor coincidencia por fila de A**, and
+   press **Cruzar**.
 5. The result opens as `cruce-1`. Its `separation_b` column holds the distance
    of each pair in arcseconds.
 6. Press **Expresiones** and add two columns, both in `arcsec`:

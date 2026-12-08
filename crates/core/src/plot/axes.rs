@@ -29,7 +29,7 @@ impl Axis {
     pub fn horizontal(table: &Table, column: usize) -> Axis {
         Axis {
             column,
-            inverted: period(&table.columns()[column]).is_some(),
+            inverted: period(table, column).is_some(),
         }
     }
 
@@ -67,27 +67,66 @@ pub fn diagram(x: &Column, y: &Column) -> Diagram {
 
     if is(COLOUR_MAGNITUDE) {
         Diagram::ColourMagnitude
-    } else if SKY.into_iter().any(is) {
+    } else if SKY.into_iter().any(is) || suffixed_pair(x, y) {
         Diagram::Sky
     } else {
         Diagram::Scatter
     }
 }
 
-pub fn period(column: &Column) -> Option<f64> {
+pub fn period(table: &Table, column: usize) -> Option<f64> {
+    let columns = table.columns();
+    let longitude = &columns[column];
     let named = LONGITUDES
         .iter()
-        .any(|name| column.name.eq_ignore_ascii_case(name));
-    let in_degrees = column
+        .any(|name| longitude.name.eq_ignore_ascii_case(name));
+    let in_degrees = longitude
         .unit
         .as_deref()
         .is_none_or(|unit| unit.eq_ignore_ascii_case("deg"));
+    let paired = || {
+        columns
+            .iter()
+            .any(|latitude| suffixed_pair(longitude, latitude))
+    };
 
-    (named && in_degrees).then_some(FULL_TURN)
+    ((named && in_degrees) || paired()).then_some(FULL_TURN)
 }
 
 pub fn sky(table: &Table) -> Option<(usize, usize)> {
-    SKY.iter().find_map(|&(lon, lat)| pair(table, lon, lat))
+    let columns = table.columns();
+    let suffixed = || {
+        (0..columns.len()).find_map(|x| {
+            (0..columns.len())
+                .find(|&y| suffixed_pair(&columns[x], &columns[y]))
+                .map(|y| (x, y))
+        })
+    };
+
+    SKY.iter()
+        .find_map(|&(lon, lat)| pair(table, lon, lat))
+        .or_else(suffixed)
+}
+
+/// Names outside the fixed list form a sky pair the way VizieR's `RAdeg` and
+/// `DEdeg` or a calculated `ra_shift` and `dec_shift` do: `ra` and `dec` or
+/// `de` with one shared suffix. Both must be in degrees, since a name alone
+/// such as `radius` says nothing.
+fn suffixed_pair(lon: &Column, lat: &Column) -> bool {
+    let degrees = |column: &Column| {
+        column
+            .unit
+            .as_deref()
+            .is_some_and(|unit| unit.eq_ignore_ascii_case("deg"))
+    };
+    let lon_name = lon.name.to_ascii_lowercase();
+    let lat_name = lat.name.to_ascii_lowercase();
+    let Some(suffix) = lon_name.strip_prefix("ra") else {
+        return false;
+    };
+    let shares = |prefix: &str| lat_name.strip_prefix(prefix) == Some(suffix);
+
+    degrees(lon) && degrees(lat) && (shares("dec") || shares("de"))
 }
 
 pub fn defaults(table: &Table) -> Option<[Axes; 2]> {
