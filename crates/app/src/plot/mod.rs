@@ -135,28 +135,21 @@ pub fn pane(doc: &Entity<Document>, pane: Pane, pointer: &Rc<Pointer>, cx: &App)
         }
     };
 
-    let header = div()
+    // The title has a row of its own: beside the buttons a narrow pane leaves it no room.
+    let title = div()
+        .id(id("plot-title", pane))
+        .role(Role::Heading)
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .font_weight(FontWeight::SEMIBOLD)
+        .tooltip(tooltip(heading.help))
+        .child(heading.title);
+    let controls = div()
         .flex()
-        .flex_none()
         .items_center()
+        .justify_end()
         .gap(px(4.0))
-        .px(px(8.0))
-        .h(px(40.0))
-        .border_b_1()
-        .border_color(theme::neutral(4))
-        .child(
-            div()
-                .id(id("plot-title", pane))
-                .role(Role::Heading)
-                .flex_1()
-                .min_w_0()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .font_weight(FontWeight::SEMIBOLD)
-                .tooltip(tooltip(heading.help))
-                .child(heading.title),
-        )
         .child(
             icon_button(id("zoom-out", pane), "−", text::ZOOM_OUT).on_click(zoom(1.0 / ZOOM_STEP)),
         )
@@ -174,6 +167,17 @@ pub fn pane(doc: &Entity<Document>, pane: Pane, pointer: &Rc<Pointer>, cx: &App)
                 .debug_selector(move || selector("full-view", pane))
                 .on_click(full),
         );
+    let header = div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .gap(px(4.0))
+        .px(px(8.0))
+        .py(px(6.0))
+        .border_b_1()
+        .border_color(theme::neutral(4))
+        .child(title)
+        .child(controls);
 
     let drawing = {
         let doc = doc.clone();

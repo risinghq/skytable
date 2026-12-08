@@ -4,7 +4,7 @@ use gpui::{
 };
 use skytable_xmatch::Mode;
 
-use super::{Chosen, Coordinate, Crossmatch, Operand, Outcome, Pick};
+use super::{Chosen, Coordinate, Crossmatch, Operand, Outcome, Partner, Pick};
 use crate::widgets::{button, checkbox, disabled, icon_button, primary_button, radio};
 use crate::workspace::menu::{Entry, Field, Picker};
 use crate::workspace::panel::{error, field, hint, label, panel_with_footer, section_heading};
@@ -26,13 +26,13 @@ pub fn render(workspace: &Workspace, cx: &Context<Workspace>) -> impl IntoElemen
         Some([a, b]) => (
             vec![
                 operand_section(workspace, Operand::A, a.as_ref(), cx),
-                operand_section(workspace, Operand::B, b.as_ref(), cx),
+                partner_section(workspace, b.as_ref(), cx),
                 criterion_section(crossmatch, cx),
                 result_section(crossmatch, cx),
             ],
             Some(run_section(crossmatch, cx)),
         ),
-        None => (vec![unavailable(workspace, cx)], None),
+        None => (vec![unavailable(cx)], None),
     };
 
     panel_with_footer(
@@ -44,11 +44,11 @@ pub fn render(workspace: &Workspace, cx: &Context<Workspace>) -> impl IntoElemen
     )
 }
 
-fn unavailable(workspace: &Workspace, cx: &Context<Workspace>) -> AnyElement {
-    let reason = text::need_two_tables(workspace.tables.len());
+fn unavailable(cx: &Context<Workspace>) -> AnyElement {
+    let reason = text::NO_TABLE;
     let run = disabled(
         primary_button("run-crossmatch", text::RUN_CROSSMATCH),
-        reason.clone(),
+        reason,
     )
     .debug_selector(|| "run-crossmatch".into());
     let open = button("open-for-crossmatch", text::OPEN)
@@ -70,16 +70,97 @@ fn unavailable(workspace: &Workspace, cx: &Context<Workspace>) -> AnyElement {
         .into_any_element()
 }
 
+/// Table B: another open table, or a VizieR catalogue that CDS X-Match matches.
+fn partner_section(
+    workspace: &Workspace,
+    chosen: Option<&Chosen>,
+    cx: &Context<Workspace>,
+) -> AnyElement {
+    let crossmatch = &workspace.crossmatch;
+
+    let option = |id: &'static str, label: &'static str, partner: Partner| {
+        radio(id, label, crossmatch.partner == partner)
+            .debug_selector(move || id.into())
+            .on_click(cx.listener(move |this, _, _, cx| this.set_partner(partner, cx)))
+    };
+    let partners = div()
+        .id("crossmatch-partner")
+        .role(Role::RadioGroup)
+        .aria_label(text::PARTNER)
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(label(text::PARTNER))
+        .child(option("partner-table", text::PARTNER_TABLE, Partner::Table))
+        .child(option(
+            "partner-vizier",
+            text::PARTNER_VIZIER,
+            Partner::Vizier,
+        ));
+
+    let source = match crossmatch.partner {
+        Partner::Table => {
+            let missing = chosen.is_none().then(|| hint(text::NO_TABLE_B));
+            operand_fields(workspace, Operand::B, chosen, cx)
+                .children(missing)
+                .into_any_element()
+        }
+        Partner::Vizier => field()
+            .child(label(text::CATALOGUE))
+            .child(hint(text::CATALOGUE_HINT))
+            .children(error(
+                "catalogue-error",
+                crossmatch.errors.catalogue.as_ref(),
+            ))
+            .child(
+                div()
+                    .debug_selector(|| "catalogue-input".into())
+                    .child(crossmatch.catalogue.clone()),
+            )
+            .into_any_element(),
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(section_heading("crossmatch-b", text::TABLE_B))
+        .child(partners)
+        .child(source)
+        .into_any_element()
+}
+
 fn operand_section(
     workspace: &Workspace,
     operand: Operand,
     chosen: Option<&Chosen>,
     cx: &Context<Workspace>,
 ) -> AnyElement {
-    let crossmatch = &workspace.crossmatch;
     let (id, title) = match operand {
         Operand::A => ("crossmatch-a", text::TABLE_A),
         Operand::B => ("crossmatch-b", text::TABLE_B),
+    };
+
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.0))
+        .child(section_heading(id, title))
+        .child(operand_fields(workspace, operand, chosen, cx))
+        .into_any_element()
+}
+
+/// The table picker and its two position column pickers.
+fn operand_fields(
+    workspace: &Workspace,
+    operand: Operand,
+    chosen: Option<&Chosen>,
+    cx: &Context<Workspace>,
+) -> gpui::Div {
+    let crossmatch = &workspace.crossmatch;
+    let title = match operand {
+        Operand::A => text::TABLE_A,
+        Operand::B => text::TABLE_B,
     };
 
     let tables = workspace
@@ -133,10 +214,8 @@ fn operand_section(
         .flex()
         .flex_col()
         .gap(px(12.0))
-        .child(section_heading(id, title))
         .child(table.render(workspace, cx))
         .children(columns.into_iter().flatten())
-        .into_any_element()
 }
 
 fn criterion_section(crossmatch: &Crossmatch, cx: &Context<Workspace>) -> AnyElement {

@@ -136,9 +136,10 @@ impl Workspace {
         let name = cx.new(|cx| TextInput::new(text::SELECTION_NAME, cx));
         let submitted = cx.subscribe(&name, |this: &mut Self, _, _: &Submit, cx| this.save(cx));
         let (expressions, mut subscriptions) = expressions::Expressions::new(window, cx);
+        let (crossmatch, crossmatched) =
+            crossmatch::Crossmatch::new(services.xmatch.clone(), window, cx);
         let (archive, queried) = archive::Archive::new(services, window, cx);
         subscriptions.extend(queried);
-        let (crossmatch, crossmatched) = crossmatch::Crossmatch::new(window, cx);
         subscriptions.extend(crossmatched);
         subscriptions.push(submitted);
 
@@ -186,7 +187,10 @@ impl Workspace {
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let picked = AsyncFileDialog::new()
             .set_title(text::OPEN_TITLE)
-            .add_filter(text::FITS_FILTER, &["fits", "fit", "fts"])
+            .add_filter(
+                text::TABLE_FILTER,
+                &["fits", "fit", "fts", "vot", "votable", "xml"],
+            )
             .add_filter(text::ALL_FILTER, &["*"])
             .set_parent(window)
             .pick_file();

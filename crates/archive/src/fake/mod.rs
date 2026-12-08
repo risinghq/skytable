@@ -4,7 +4,7 @@ use std::thread;
 
 use mockito::{Matcher, Mock, Server, ServerGuard};
 
-use crate::{Client, Resolver, USER_AGENT};
+use crate::{Client, Resolver, USER_AGENT, XMatch};
 
 pub const JOB_ID: &str = "21c2b8ff-f0f1-11f1-8bc2-bc97e148b76b-O";
 
@@ -37,6 +37,38 @@ impl Archive {
 
     pub fn resolver(&self) -> Resolver {
         Resolver::new(&format!("{}/sesame", self.server.url())).expect("a valid fake URL")
+    }
+
+    pub fn xmatch(&self) -> XMatch {
+        XMatch::new(&format!("{}/xmatch", self.server.url())).expect("a valid fake URL")
+    }
+
+    /// Answers a crossmatch whose form holds every one of `fields`, each a
+    /// part's name and value, such as `("cat2", "vizier:II/246/out")`.
+    pub fn crossmatches(&mut self, fields: &[(&str, &str)], status: usize, body: &str) -> Mock {
+        let parts = fields
+            .iter()
+            .map(|(name, value)| {
+                Matcher::Regex(format!(
+                    "name=\"{}\"[^\\r\\n]*\\r\\n(?:[^\\r\\n]+\\r\\n)*\\r\\n{}\\r\\n",
+                    regex_escape(name),
+                    regex_escape(value)
+                ))
+            })
+            .collect();
+
+        self.server
+            .mock("POST", "/xmatch")
+            .match_header("user-agent", USER_AGENT)
+            .match_header(
+                "content-type",
+                Matcher::Regex("^multipart/form-data".into()),
+            )
+            .match_body(Matcher::AllOf(parts))
+            .with_status(status)
+            .with_header("content-type", "application/x-votable+xml")
+            .with_body(body)
+            .create()
     }
 
     /// Answers a name lookup. `escaped` is the query string the resolver must send.
@@ -124,6 +156,15 @@ impl Archive {
             .with_header("location", &format!("{}/tap/async", self.server.url()))
             .create()
     }
+}
+
+fn regex_escape(text: &str) -> String {
+    text.chars()
+        .flat_map(|c| {
+            let escape = "\\.+*?()|[]{}^$".contains(c).then_some('\\');
+            escape.into_iter().chain([c])
+        })
+        .collect()
 }
 
 pub fn job(path: &str) -> String {

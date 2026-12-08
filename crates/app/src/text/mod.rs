@@ -134,7 +134,11 @@ pub fn read_error(name: &str, error: &ReadError) -> String {
         }
         ReadError::Io(_) => "no se pudo leer el archivo".into(),
         ReadError::Fits(_) => "no es un archivo FITS válido".into(),
-        ReadError::NoTable => "el archivo no contiene una tabla binaria".into(),
+        ReadError::NoTable => "el archivo no contiene una tabla".into(),
+        ReadError::VoTable(_) => "no es un archivo VOTable válido".into(),
+        ReadError::Serialization(form) => {
+            format!("el VOTable guarda sus filas como {form}, y solo se lee TABLEDATA")
+        }
         ReadError::TooLarge { .. } => {
             "la cabecera describe más filas de las que contiene el archivo".into()
         }
@@ -148,11 +152,10 @@ pub fn read_error(name: &str, error: &ReadError) -> String {
 }
 
 pub const OPEN: &str = "Abrir archivo…";
-pub const OPEN_TITLE: &str = "Abrir una tabla FITS";
-pub const FITS_FILTER: &str = "Tablas FITS";
+pub const OPEN_TITLE: &str = "Abrir una tabla FITS o VOTable";
+pub const TABLE_FILTER: &str = "Tablas FITS y VOTable";
 pub const ALL_FILTER: &str = "Todos los archivos";
-pub const START: &str =
-    "Abra un archivo FITS con una tabla binaria o consulte el archivo de Gaia para empezar.";
+pub const START: &str = "Abra una tabla FITS o VOTable o consulte el archivo de Gaia para empezar.";
 pub const HINT: &str = "Dibuje un lazo en un gráfico, arrastre un intervalo en el histograma o pulse filas de la tabla para seleccionar";
 
 pub const DISMISS: &str = "Cerrar aviso";
@@ -203,7 +206,7 @@ pub const TURN_RIGHT: &str = "Girar a la derecha";
 pub const TURN_UP: &str = "Inclinar hacia arriba";
 pub const TURN_DOWN: &str = "Inclinar hacia abajo";
 pub const ARROWS: &str = "Flechas";
-pub const ARROWS_HINT: &str = "Dibuja en cada fila una flecha con las componentes de dos columnas, como el movimiento propio. La longitud es relativa a la flecha típica. Solo en gráficos planos.";
+pub const ARROWS_HINT: &str = "Dibuja flechas con las componentes de dos columnas, como el movimiento propio. Donde las filas se amontonan se dibuja una; al acercar salen más. La longitud es relativa a la flecha típica. Solo en gráficos planos.";
 pub const ARROW_X: &str = "Componente X";
 pub const ARROW_Y: &str = "Componente Y";
 

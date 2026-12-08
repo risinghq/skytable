@@ -417,7 +417,7 @@ fn the_sky_plot_is_drawn_in_a_projection_and_a_lasso_still_selects(cx: &mut Test
     });
     let choose: &'static str = format!("projection-{sky}-Mollweide").leak();
     let plane: &'static str = format!("projection-{sky}-Plana").leak();
-    let drawing: &'static str = format!("plot-{sky}").leak();
+    let drawing: &'static str = format!("drawing-{sky}").leak();
     press(&mut opened, choose);
 
     doc.read_with(&opened.cx, |document, _| {
@@ -472,9 +472,16 @@ fn a_depth_column_turns_a_plot_into_a_cube_that_rotates_and_still_selects(cx: &m
 
         assert_eq!(plot.turn.yaw, Turn::default().yaw - Turn::STEP);
         assert_ne!(series.x.values, flat_x, "turning the cube moves the points");
+        assert!(
+            series.guides().into_iter().flatten().all(|(x, y)| {
+                let at = (plot.view.x.fraction(x), plot.view.y.fraction(y));
+                (0.0..=1.0).contains(&at.0) && (0.0..=1.0).contains(&at.1)
+            }),
+            "the view holds the whole cube"
+        );
     });
 
-    lasso(&mut opened, "plot-0");
+    lasso(&mut opened, "drawing-0");
     assert!(
         super::selection(&mut opened).count() > 0,
         "a lasso on the turned cube selects rows"

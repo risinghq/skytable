@@ -12,11 +12,15 @@ const CONNECT: Duration = Duration::from_secs(20);
 const READ: Duration = Duration::from_secs(60);
 
 pub(crate) fn agent() -> Agent {
+    agent_reading_for(READ)
+}
+
+pub(crate) fn agent_reading_for(read: Duration) -> Agent {
     Agent::config_builder()
         .user_agent(USER_AGENT)
         .http_status_as_error(false)
         .timeout_connect(Some(CONNECT))
-        .timeout_per_read(Some(READ))
+        .timeout_per_read(Some(read))
         .build()
         .new_agent()
 }
@@ -61,7 +65,7 @@ pub(super) fn delete(agent: &Agent, url: &Url) -> Result<(), Error> {
     Ok(())
 }
 
-fn check(mut response: Response<Body>) -> Result<Response<Body>, Error> {
+pub(crate) fn check(mut response: Response<Body>) -> Result<Response<Body>, Error> {
     let status = response.status();
     if status.is_success() || status.is_redirection() {
         return Ok(response);

@@ -1,6 +1,6 @@
 # Tables
 
-Open one or more FITS tables by naming them on the command line:
+Open one or more FITS or VOTable files by naming them on the command line:
 
 ```sh
 target/release/skytable gaia.fits hst.fits
@@ -17,6 +17,9 @@ results as tables too.
 skytable reads the first binary table of a FITS file. It takes column names and
 units from the header, and reads TSCAL, TZERO and TNULL. Text, logical, complex
 and array columns are skipped.
+
+Of a VOTable, it reads the first table, if its rows are written as `TABLEDATA`.
+It keeps the same column kinds: numbers, one per cell.
 
 A Gaia result cut off at the archive's row limit shows a warning, because the
 sky shape of a truncated result is not representative. A file says so with

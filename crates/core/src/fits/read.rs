@@ -9,8 +9,8 @@ use fitsrs::hdu::header::extension::bintable::BinTable;
 use fitsrs::{DataValue, Fits};
 
 use super::form::{self, Form, SIGN_BIT};
-use super::votable;
 use crate::table::{Column, Data, Precision, Table, Width};
+use crate::votable;
 
 const UNSIGNED_ZERO: f64 = SIGN_BIT as f64;
 const MAX_INTEGER_ZERO: f64 = 4_294_967_296.0;
@@ -26,6 +26,12 @@ pub enum ReadError {
 
     #[error("the file holds no binary table")]
     NoTable,
+
+    #[error("the file is not a valid VOTable: {0}")]
+    VoTable(String),
+
+    #[error("the VOTable stores its rows as {0}, and only TABLEDATA is read")]
+    Serialization(String),
 
     #[error("the table header describes {rows} rows of {width} bytes, more than the file holds")]
     TooLarge { rows: usize, width: usize },

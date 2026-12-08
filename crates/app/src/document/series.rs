@@ -31,10 +31,9 @@ pub struct Values {
 
 impl Values {
     pub fn new(source: &Source, column: usize) -> Self {
-        let from = &source.data.table.columns()[column];
         let (plain, hidden) = visible(source, column);
 
-        let period = period(from);
+        let period = period(&source.data.table, column);
         let values = period
             .and_then(|period| unwrap(&plain, period))
             .unwrap_or(plain);
@@ -151,11 +150,26 @@ impl Series {
     }
 
     pub fn full(&self, axes: Axes) -> View {
-        oriented(axes, self.x.full, self.y.full)
+        self.frame(axes)
+            .unwrap_or_else(|| oriented(axes, self.x.full, self.y.full))
     }
 
+    /// The first view of a plot.
     pub fn central(&self, axes: Axes) -> View {
-        oriented(axes, self.x.central, self.y.central)
+        self.frame(axes)
+            .unwrap_or_else(|| oriented(axes, self.x.central, self.y.central))
+    }
+
+    /// The view that holds every guide of a plot that is not flat. Its rows lie inside them, and
+    /// a range fitted to the rows would cut the cube or the ellipse.
+    fn frame(&self, axes: Axes) -> Option<View> {
+        if self.flat() {
+            return None;
+        }
+
+        let (x, y): (Vec<f64>, Vec<f64>) = self.guides().into_iter().flatten().unzip();
+
+        Some(oriented(axes, Scale::fit(&x), Scale::fit(&y)))
     }
 }
 
