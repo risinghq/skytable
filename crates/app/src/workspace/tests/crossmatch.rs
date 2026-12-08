@@ -210,6 +210,7 @@ fn each_mode_opens_its_joined_table(cx: &mut TestAppContext) {
                 rows: case.rows,
                 mode,
                 matches: case.matches,
+                mirror: None,
             }),
             "{}",
             case.name
@@ -506,4 +507,146 @@ fn a_catalogue_the_service_refuses_shows_its_message(cx: &mut TestAppContext) {
         Some(Outcome::Failed(text::xmatch_error(&error)))
     );
     assert_eq!(names(&mut opened), ["a.fits"], "no table opens");
+}
+
+/// Two rows a degree apart, so that one cone of a mirror covers them.
+fn nearby() -> Columns {
+    vec![
+        ("id", vec![1.0, 2.0]),
+        ("ra", vec![10.0, 11.0]),
+        ("dec", vec![20.0, 20.0]),
+    ]
+}
+
+fn cone_answer(after_the_table: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<VOTABLE version="1.4"><RESOURCE type="results"><TABLE>
+<FIELD name="_RAJ2000" datatype="double" unit="deg"/>
+<FIELD name="_DEJ2000" datatype="double" unit="deg"/>
+<FIELD name="Jmag" datatype="float" unit="mag"/>
+<DATA><TABLEDATA>
+<TR><TD>11</TD><TD>20.0001</TD><TD>4.5</TD></TR>
+<TR><TD>10.5</TD><TD>20</TD><TD>7.5</TD></TR>
+</TABLEDATA></DATA></TABLE>{after_the_table}</RESOURCE></VOTABLE>"#
+    )
+}
+
+/// The panel set to cross `a` with a VizieR catalogue while X-Match answers 503.
+fn without_xmatch(cx: &mut TestAppContext, archive: &mut Archive, a: Columns) -> Opened {
+    archive.crossmatches(&[("cat2", "vizier:II/246/out")], 503, "");
+    let files = vec![fits_file("a.fits", a)];
+    let mut opened = launch_with(cx, files, services(archive));
+    opened.cx.simulate_resize(size(px(1600.0), px(1400.0)));
+    settle(&mut opened.cx);
+
+    press(&mut opened, "crossmatch");
+    press(&mut opened, "partner-vizier");
+
+    opened
+}
+
+#[gpui::test]
+fn without_xmatch_a_mirror_supplies_the_catalogue(cx: &mut TestAppContext) {
+    let mut archive = Archive::start();
+    let mock = archive.mirrors_cone("II/246/out", 200, &cone_answer(""));
+    let mut opened = without_xmatch(cx, &mut archive, nearby());
+
+    press(&mut opened, "run-crossmatch");
+
+    mock.assert();
+    assert_eq!(
+        joined(&mut opened, ["id", "b_Jmag"]),
+        [[Some(2.0), Some(4.5)]]
+    );
+    assert!(
+        matches!(
+            outcome(&mut opened),
+            Some(Outcome::Opened {
+                mirror: Some(_),
+                ..
+            })
+        ),
+        "the status names the mirror"
+    );
+}
+
+#[gpui::test]
+fn a_mirror_that_cannot_stand_in_says_why(cx: &mut TestAppContext) {
+    struct Case {
+        name: &'static str,
+        a: Columns,
+        status: usize,
+        body: String,
+        requests: usize,
+        message: String,
+    }
+
+    let refusal = r#"<VOTABLE><INFO name="Error" value="Table or Catalog not found"/></VOTABLE>"#;
+    // VizieR reports an error after the overflow, because it stops its own query.
+    let overflow = r#"<INFO name="QUERY_STATUS" value="OVERFLOW"/>
+<INFO name="Error" value="(pipe) Request has been interrupted"/>
+<INFO name="QUERY_STATUS" value="ERROR"/>"#;
+    let wide = vec![
+        ("id", vec![1.0, 2.0]),
+        ("ra", vec![0.0, 40.0]),
+        ("dec", vec![0.0, 0.0]),
+    ];
+
+    let cases = [
+        Case {
+            name: "the mirror does not have the catalogue",
+            a: nearby(),
+            status: 200,
+            body: refusal.into(),
+            requests: 1,
+            message: text::mirror_error(&skytable_archive::Error::Query {
+                message: "Table or Catalog not found".into(),
+            }),
+        },
+        Case {
+            name: "the mirror is down too",
+            a: nearby(),
+            status: 503,
+            body: String::new(),
+            requests: 1,
+            message: text::mirror_error(&skytable_archive::Error::Status { status: 503 }),
+        },
+        Case {
+            name: "the region holds more rows than the limit",
+            a: nearby(),
+            status: 200,
+            body: cone_answer(overflow),
+            requests: 1,
+            message: text::mirror_crowded(200_000),
+        },
+        Case {
+            name: "the table is wider than one cone",
+            a: wide,
+            status: 200,
+            body: cone_answer(""),
+            requests: 0,
+            message: text::mirror_wide(20.0 + 1.0 / 3600.0, 5.0),
+        },
+    ];
+
+    for case in cases {
+        let mut archive = Archive::start();
+        let mock = archive
+            .mirrors_cone("II/246/out", case.status, &case.body)
+            .expect(case.requests);
+        let mut opened = without_xmatch(cx, &mut archive, case.a);
+
+        press(&mut opened, "run-crossmatch");
+
+        mock.assert();
+        bounds(&mut opened, "crossmatch-error");
+        assert_eq!(
+            outcome(&mut opened),
+            Some(Outcome::Failed(case.message)),
+            "{}",
+            case.name
+        );
+        assert_eq!(names(&mut opened), ["a.fits"], "{}", case.name);
+    }
 }

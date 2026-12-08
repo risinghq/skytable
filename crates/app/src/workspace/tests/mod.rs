@@ -12,7 +12,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px,
 };
-use skytable_archive::{Client, Resolver, XMatch};
+use skytable_archive::{Client, Mirrors, Resolver, XMatch};
 use skytable_core::select::{Interval, Selection};
 use skytable_core::table::Direction;
 use skytable_core::{fits, sample};
@@ -55,6 +55,7 @@ fn offline(gaia: Client) -> Services {
         vizier: Client::new(&format!("{CLOSED}/tap")).expect("a valid URL"),
         names: Resolver::new(&format!("{CLOSED}/sesame")).expect("a valid URL"),
         xmatch: XMatch::new(&format!("{CLOSED}/xmatch")).expect("a valid URL"),
+        mirrors: Mirrors::new(&[&format!("{CLOSED}/vizier")]).expect("a valid URL"),
     }
 }
 

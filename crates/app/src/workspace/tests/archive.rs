@@ -590,6 +590,7 @@ pub(super) fn services(archive: &Archive) -> Services {
         vizier: archive.client(),
         names: archive.resolver(),
         xmatch: archive.xmatch(),
+        mirrors: archive.mirrors(),
     }
 }
 

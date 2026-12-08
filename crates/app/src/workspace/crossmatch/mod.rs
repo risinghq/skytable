@@ -1,4 +1,5 @@
 mod job;
+mod mirror;
 mod remote;
 mod render;
 
@@ -7,7 +8,7 @@ pub use render::render;
 use std::sync::Arc;
 
 use gpui::{App, AppContext, Context, Entity, EntityId, Subscription, Window};
-use skytable_archive::{XMATCH_RADIUS_MAX, XMatch};
+use skytable_archive::{Mirrors, XMATCH_RADIUS_MAX, XMatch};
 use skytable_core::plot::sky;
 use skytable_core::table::Table;
 use skytable_xmatch::{Error, Mode};
@@ -109,6 +110,7 @@ pub(super) struct Errors {
 pub struct Crossmatch {
     choices: [Choice; 2],
     service: XMatch,
+    mirrors: Mirrors,
     pub(super) partner: Partner,
     pub(super) catalogue: Entity<TextInput>,
     pub(super) mode: Mode,
@@ -133,6 +135,7 @@ pub(super) enum Outcome {
         rows: usize,
         mode: Mode,
         matches: usize,
+        mirror: Option<String>,
     },
     Failed(String),
     Cancelled,
@@ -152,6 +155,7 @@ pub(super) enum Missing {
 impl Crossmatch {
     pub fn new(
         service: XMatch,
+        mirrors: Mirrors,
         window: &Window,
         cx: &mut Context<Workspace>,
     ) -> (Self, Vec<Subscription>) {
@@ -181,6 +185,7 @@ impl Crossmatch {
         let crossmatch = Self {
             choices: Default::default(),
             service,
+            mirrors,
             partner: Partner::Table,
             catalogue,
             mode: Mode::Best,
@@ -383,6 +388,7 @@ impl Workspace {
         let b = if vizier {
             Against::Vizier {
                 service: crossmatch.service.clone(),
+                mirrors: crossmatch.mirrors.clone(),
                 catalogue,
             }
         } else {
@@ -468,7 +474,11 @@ impl Workspace {
         self.crossmatch.running = None;
 
         let outcome = match joined {
-            Ok(Joined { loaded, matches }) => {
+            Ok(Joined {
+                loaded,
+                matches,
+                mirror,
+            }) => {
                 let name = loaded.dataset.name.clone();
                 let rows = loaded.dataset.table.rows();
                 let retired = self.retired.clone();
@@ -480,11 +490,13 @@ impl Workspace {
                     rows,
                     mode,
                     matches,
+                    mirror,
                 })
             }
             Err(
                 Failure::Match(Error::Cancelled)
-                | Failure::Service(skytable_archive::Error::Cancelled),
+                | Failure::Service(skytable_archive::Error::Cancelled)
+                | Failure::Mirror(skytable_archive::Error::Cancelled),
             ) => Some(Outcome::Cancelled),
             Err(Failure::Match(error @ Error::Radius(_))) => {
                 self.crossmatch.errors.radius = Some(text::crossmatch_error(&error));
@@ -497,6 +509,12 @@ impl Workspace {
             Err(Failure::Match(error)) => Some(Outcome::Failed(text::crossmatch_error(&error))),
             Err(Failure::Service(error)) => Some(Outcome::Failed(text::xmatch_error(&error))),
             Err(Failure::Answer) => Some(Outcome::Failed(text::XMATCH_ANSWER.into())),
+            Err(Failure::Mirror(error)) => Some(Outcome::Failed(text::mirror_error(&error))),
+            Err(Failure::Wide(radius)) => Some(Outcome::Failed(text::mirror_wide(
+                radius,
+                mirror::REGION_MAX,
+            ))),
+            Err(Failure::Crowded) => Some(Outcome::Failed(text::mirror_crowded(mirror::ROW_MAX))),
         };
 
         self.crossmatch.show_input_errors(cx);

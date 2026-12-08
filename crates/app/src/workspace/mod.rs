@@ -136,8 +136,12 @@ impl Workspace {
         let name = cx.new(|cx| TextInput::new(text::SELECTION_NAME, cx));
         let submitted = cx.subscribe(&name, |this: &mut Self, _, _: &Submit, cx| this.save(cx));
         let (expressions, mut subscriptions) = expressions::Expressions::new(window, cx);
-        let (crossmatch, crossmatched) =
-            crossmatch::Crossmatch::new(services.xmatch.clone(), window, cx);
+        let (crossmatch, crossmatched) = crossmatch::Crossmatch::new(
+            services.xmatch.clone(),
+            services.mirrors.clone(),
+            window,
+            cx,
+        );
         let (archive, queried) = archive::Archive::new(services, window, cx);
         subscriptions.extend(queried);
         subscriptions.extend(crossmatched);

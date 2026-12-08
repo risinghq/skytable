@@ -1,12 +1,12 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use skytable_archive::{Selection, Upload, XMatch};
+use skytable_archive::{Mirrors, Selection, Upload, XMatch};
 use skytable_core::table::Table;
 use skytable_core::votable;
 use skytable_xmatch::{Cancel, Error, Join, Matches, Mode, Side, crossmatch, join};
 
-use super::remote;
+use super::{mirror, remote};
 use crate::document::{Dataset, Loaded};
 use crate::timing;
 
@@ -19,9 +19,11 @@ pub struct Input {
 /// What table A is matched against.
 pub enum Against {
     Table(Input),
-    /// A VizieR table the CDS X-Match service matches on its side.
+    /// A VizieR table the CDS X-Match service matches on its side. The mirrors
+    /// stand in when the service is down.
     Vizier {
         service: XMatch,
+        mirrors: Mirrors,
         catalogue: String,
     },
 }
@@ -39,6 +41,8 @@ pub struct Request {
 pub struct Joined {
     pub loaded: Loaded,
     pub matches: usize,
+    /// The VizieR mirror that stood in for X-Match.
+    pub mirror: Option<String>,
 }
 
 #[derive(Debug)]
@@ -47,6 +51,13 @@ pub enum Failure {
     Service(skytable_archive::Error),
     /// The service answered with a table skytable cannot read as matches.
     Answer,
+    /// X-Match is down and no mirror could answer either.
+    Mirror(skytable_archive::Error),
+    /// X-Match is down and table A is too wide to download its region, by this
+    /// radius in degrees.
+    Wide(f64),
+    /// X-Match is down and the region holds too many catalogue rows.
+    Crowded,
 }
 
 impl From<Error> for Failure {
@@ -73,7 +84,7 @@ pub fn run(request: Request, cancels: &Cancels) -> Result<Joined, Failure> {
     let start = Instant::now();
     let a = &request.a.data.table;
 
-    let (b, matches) = match &request.b {
+    let (b, matches, mirror) = match &request.b {
         Against::Table(b) => {
             let matches = crossmatch(
                 &side(&request.a),
@@ -82,12 +93,13 @@ pub fn run(request: Request, cancels: &Cancels) -> Result<Joined, Failure> {
                 request.mode,
                 &cancels.local,
             )?;
-            (b.data.table.clone(), matches)
+            (b.data.table.clone(), matches, None)
         }
-        Against::Vizier { service, catalogue } => {
-            let answer = vizier(&request, service, catalogue, &cancels.service)?;
-            (answer.catalogue, answer.matches)
-        }
+        Against::Vizier {
+            service,
+            mirrors,
+            catalogue,
+        } => vizier(&request, service, mirrors, catalogue, cancels)?,
     };
     let count = match &matches {
         Matches::Pairs(pairs) => pairs.len(),
@@ -115,15 +127,17 @@ pub fn run(request: Request, cancels: &Cancels) -> Result<Joined, Failure> {
     Ok(Joined {
         loaded: Loaded::new(request.name, table, false),
         matches: count,
+        mirror,
     })
 }
 
 fn vizier(
     request: &Request,
     service: &XMatch,
+    mirrors: &Mirrors,
     catalogue: &str,
-    cancel: &skytable_archive::Cancel,
-) -> Result<remote::Answer, Failure> {
+    cancels: &Cancels,
+) -> Result<(Table, Matches, Option<String>), Failure> {
     let a = &request.a;
     let values = |name: &str| {
         a.data
@@ -146,12 +160,43 @@ fn vizier(
         ra: &ra,
         dec: &dec,
     };
-    let bytes = service.run(&upload, cancel).map_err(Failure::Service)?;
+    let bytes = match service.run(&upload, &cancels.service) {
+        Ok(bytes) => bytes,
+        Err(error) if is_down(&error) => {
+            let Some(region) = mirror::region(&ra, &dec, request.radius) else {
+                return Err(Failure::Service(error));
+            };
+            let search = mirror::Search {
+                mirrors,
+                catalogue,
+                a: side(a),
+                region,
+                radius: request.radius,
+                mode: request.mode,
+            };
+            let found = mirror::search(search, &cancels.service, &cancels.local)?;
+
+            return Ok((found.catalogue, found.matches, Some(found.host)));
+        }
+        Err(error) => return Err(Failure::Service(error)),
+    };
     let answer: Table = votable::read_bytes(&bytes)
         .map_err(|_| Failure::Answer)?
         .table;
+    let answer =
+        remote::read(&answer, a.data.table.rows(), request.mode).map_err(|_| Failure::Answer)?;
 
-    remote::read(&answer, a.data.table.rows(), request.mode).map_err(|_| Failure::Answer)
+    Ok((answer.catalogue, answer.matches, None))
+}
+
+/// Whether the service failed, as opposed to refusing this match.
+fn is_down(error: &skytable_archive::Error) -> bool {
+    use skytable_archive::Error;
+
+    matches!(
+        error,
+        Error::Network(_) | Error::Status { .. } | Error::Protocol(_)
+    )
 }
 
 fn side(input: &Input) -> Side<'_> {

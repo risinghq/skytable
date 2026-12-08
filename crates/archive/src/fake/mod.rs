@@ -4,7 +4,7 @@ use std::thread;
 
 use mockito::{Matcher, Mock, Server, ServerGuard};
 
-use crate::{Client, Resolver, USER_AGENT, XMatch};
+use crate::{Client, Mirrors, Resolver, USER_AGENT, XMatch};
 
 pub const JOB_ID: &str = "21c2b8ff-f0f1-11f1-8bc2-bc97e148b76b-O";
 
@@ -41,6 +41,22 @@ impl Archive {
 
     pub fn xmatch(&self) -> XMatch {
         XMatch::new(&format!("{}/xmatch", self.server.url())).expect("a valid fake URL")
+    }
+
+    pub fn mirrors(&self) -> Mirrors {
+        Mirrors::new(&[&format!("{}/vizier", self.server.url())]).expect("a valid fake URL")
+    }
+
+    /// Answers a mirror's cone search of `catalogue`.
+    pub fn mirrors_cone(&mut self, catalogue: &str, status: usize, body: &str) -> Mock {
+        self.server
+            .mock("GET", "/vizier")
+            .match_header("user-agent", USER_AGENT)
+            .match_query(Matcher::UrlEncoded("-source".into(), catalogue.into()))
+            .with_status(status)
+            .with_header("content-type", "application/x-votable+xml")
+            .with_body(body)
+            .create()
     }
 
     /// Answers a crossmatch whose form holds every one of `fields`, each a

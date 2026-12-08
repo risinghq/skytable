@@ -129,7 +129,7 @@ pub fn archive_error(error: &Error) -> String {
         Error::Status { status } => format!(
             "El archivo respondió con el estado HTTP {status}. Vuelva a intentarlo más tarde."
         ),
-        Error::Network(_) => "No se pudo conectar con el archivo. Compruebe la conexión a internet y vuelva a intentarlo.".into(),
+        Error::Network(_) => "No se pudo conectar con el archivo. Puede que esté caído; compruebe también la conexión a internet.".into(),
         Error::Protocol(_) => "El archivo dio una respuesta que skytable no entiende. Vuelva a intentarlo más tarde.".into(),
         Error::Aborted => "El archivo detuvo la consulta. Vuelva a ejecutarla.".into(),
         Error::Archived => "El archivo ya no guarda el resultado. Vuelva a ejecutar la consulta.".into(),
