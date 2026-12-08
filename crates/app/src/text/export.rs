@@ -27,8 +27,11 @@ pub const CREATE_TABLE_HINT: &str =
 pub const NO_COLUMNS: &str = "La tabla no tiene columnas numéricas que exportar.";
 
 pub const EXPORT_PLOTS: &str = "Gráficos";
-pub const PLOTS_HINT: &str = "Imagen PNG de 1600 × 1200 píxeles, con título, ejes y etiquetas.";
+pub const PLOTS_HINT: &str = "Imagen PNG de 1600 × 1200 píxeles, con título, ejes y etiquetas. \
+     Un gráfico 3D, o uno de ra y dec con flechas pmra y pmdec, también se anima en GIF.";
 pub const EXPORT_PLOT_TITLE: &str = "Exportar el gráfico";
+pub const EXPORT_ANIMATION_TITLE: &str = "Exportar la animación";
+pub const GIF_ANIMATIONS: &str = "Animaciones GIF";
 
 pub const FITS_TABLES: &str = "Tablas FITS";
 pub const CSV_TABLES: &str = "CSV con tipos (ECSV)";
@@ -56,6 +59,23 @@ pub fn subset_selected(rows: Option<usize>) -> String {
 
 pub fn export_plot(name: &str) -> String {
     format!("Exportar {} en PNG…", name.to_lowercase())
+}
+
+pub fn export_animation(name: &str, years: Option<u64>) -> String {
+    let motion = match years {
+        Some(years) => format!("{} años", count(years as usize)),
+        None => "giro".into(),
+    };
+
+    format!("Animar {} ({motion})…", name.to_lowercase())
+}
+
+pub fn cube_axes(width: &str, height: &str, depth: &str) -> String {
+    format!("Ejes del cubo: ancho {width} · alto {height} · fondo {depth}")
+}
+
+pub fn moved_title(title: &str, years: usize) -> String {
+    format!("{title} · +{} años", count(years))
 }
 
 pub fn wrote(path: &Path) -> String {

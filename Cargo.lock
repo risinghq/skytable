@@ -5219,6 +5219,7 @@ dependencies = [
 name = "skytable"
 version = "0.1.0"
 dependencies = [
+ "gif",
  "gpui",
  "gpui_platform",
  "image",
@@ -5256,6 +5257,7 @@ dependencies = [
  "ab_glyph",
  "csv",
  "fitsrs",
+ "gif",
  "itoa",
  "palette",
  "png",

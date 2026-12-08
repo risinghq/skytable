@@ -4,9 +4,10 @@ use gpui::{
 };
 use skytable_core::figure::Figure;
 use skytable_core::plot::{Diagram, Projection, Scale, Turn, diagram};
+use skytable_core::sample;
 
 use super::archive::{press, replace};
-use super::{Opened, bounds, document, drag, open, settle};
+use super::{Opened, bounds, document, drag, open, open_files, sample_file, settle};
 use crate::document::{Pane, Which};
 use crate::theme::Ink;
 use crate::workspace::menu::{Extra, Field};
@@ -529,6 +530,85 @@ fn two_arrow_columns_give_the_plot_arrows(cx: &mut TestAppContext) {
         doc.read_with(&opened.cx, |document, _| arrows(document)),
         "both components draw arrows"
     );
+}
+
+#[gpui::test]
+fn a_cube_and_a_map_with_proper_motions_export_as_moving_gifs(cx: &mut TestAppContext) {
+    let rows = 500;
+    let mut columns = sample::gaia(rows, 1);
+    for (name, motion) in [("pmra", 20.0), ("pmdec", -45.0)] {
+        columns.push(sample::SampleColumn {
+            name: name.into(),
+            unit: Some("mas/yr".into()),
+            values: sample::Values::F64((0..rows).map(|row| motion + (row % 7) as f64).collect()),
+        });
+    }
+    let mut opened = open_files(cx, vec![sample_file(sample::fits_plus(&columns, &[]))]);
+    tall(&mut opened);
+    press(&mut opened, "plot-settings");
+    let doc = document(&mut opened);
+    let sky = doc.read_with(&opened.cx, |document, _| {
+        document
+            .plots
+            .iter()
+            .position(|plot| {
+                let columns = document.data.table.columns();
+                diagram(&columns[plot.axes.x.column], &columns[plot.axes.y.column]) == Diagram::Sky
+            })
+            .expect("a sky plot")
+    });
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let animate = |opened: &mut Opened, name: &str| {
+        let path = folder.path().join(name);
+        doc.update(&mut opened.cx, |document, cx| {
+            let animation =
+                plot::Animation::new(document, Pane::Plot(sky)).expect("an animated plot");
+            document.export_animation(move |out| animation.write(out), path.clone(), cx);
+        });
+        settle(&mut opened.cx);
+        frames(&path)
+    };
+
+    doc.read_with(&opened.cx, |document, _| {
+        assert!(
+            plot::Animation::new(document, Pane::Plot(sky)).is_none(),
+            "a still map has nothing to move"
+        );
+    });
+
+    choose(
+        &mut opened,
+        Field::Extra(sky, Extra::Arrow(Which::X)),
+        "pmra",
+    );
+    choose(
+        &mut opened,
+        Field::Extra(sky, Extra::Arrow(Which::Y)),
+        "pmdec",
+    );
+    let drift = animate(&mut opened, "drift.gif");
+    assert_eq!(drift.len(), 61, "the start and sixty steps");
+    assert_ne!(drift[0], drift[60], "the stars move");
+
+    choose(&mut opened, Field::Extra(sky, Extra::Depth), "parallax");
+    let turn = animate(&mut opened, "turn.gif");
+    assert_eq!(turn.len(), 72, "a full turn in steps of five degrees");
+    assert_ne!(turn[0], turn[18], "a quarter turn looks different");
+}
+
+fn frames(path: &std::path::Path) -> Vec<Vec<u8>> {
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let file = std::fs::File::open(path).expect("the exported animation");
+    let mut decoder = options.read_info(file).expect("a GIF header");
+    assert_eq!((decoder.width(), decoder.height()), (800, 600));
+
+    std::iter::from_fn(|| {
+        let frame = decoder.read_next_frame().expect("a readable frame")?;
+
+        Some(frame.buffer.to_vec())
+    })
+    .collect()
 }
 
 fn choose(opened: &mut Opened, field: Field, option: &str) {

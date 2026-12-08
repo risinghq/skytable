@@ -162,6 +162,39 @@ struct Pens<'a> {
 }
 
 pub fn write_png(figure: &Figure, out: &mut impl Write) -> io::Result<()> {
+    paint(figure).encode(out)
+}
+
+/// A looping GIF that shows each frame for `delay` hundredths of a second and the last one for
+/// `last`. Every frame must have the size of the first.
+pub fn write_gif(
+    frames: impl IntoIterator<Item = Figure>,
+    delay: u16,
+    last: u16,
+    out: &mut impl Write,
+) -> io::Result<()> {
+    let mut frames = frames.into_iter().map(|figure| paint(&figure)).peekable();
+    let Some((width, height)) = frames.peek().map(Canvas::size) else {
+        return Ok(());
+    };
+
+    let mut encoder = gif::Encoder::new(out, width, height, &[]).map_err(canvas::gif_error)?;
+    encoder
+        .set_repeat(gif::Repeat::Infinite)
+        .map_err(canvas::gif_error)?;
+
+    while let Some(canvas) = frames.next() {
+        let wait = if frames.peek().is_some() { delay } else { last };
+
+        encoder
+            .write_frame(&canvas.frame(wait))
+            .map_err(canvas::gif_error)?;
+    }
+
+    Ok(())
+}
+
+fn paint(figure: &Figure) -> Canvas {
     let regular = FontRef::try_from_slice(REGULAR).expect("the bundled regular font parses");
     let bold = FontRef::try_from_slice(SEMIBOLD).expect("the bundled semibold font parses");
     let style = &figure.style;
@@ -194,7 +227,7 @@ pub fn write_png(figure: &Figure, out: &mut impl Write) -> io::Result<()> {
     axes(&mut canvas, figure, area, &pens);
     captions(&mut canvas, figure, area, &pens);
 
-    canvas.encode(out)
+    canvas
 }
 
 fn header(canvas: &mut Canvas, figure: &Figure, pens: &Pens) {

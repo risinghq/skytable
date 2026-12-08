@@ -44,7 +44,24 @@ crossmatched and exported.
 ## Plots
 
 Under **Gráficos**, each plot and the histogram export as a 1600 × 1200 PNG
-image with its title, axes, ticks and labels.
+image with its title, axes, ticks and labels. A 3-D plot names the three axes of
+its cube under the image.
+
+## Animations
+
+Two kinds of plot also export as a looping 800 × 600 GIF, which PowerPoint,
+Keynote and Google Slides play as an inserted picture. The **Animar** button
+appears under **Gráficos** only for these:
+
+- A 3-D plot turns once, from the angle on screen.
+- A flat plot of `ra` and `dec`, with `pmra` and `pmdec` chosen as its arrows,
+  moves each star along its proper motion. The title counts the years. skytable
+  picks a span in which a typical star crosses a visible part of the plot, and
+  the button states it.
+
+The motion is a straight line on the sky: `ra` changes by `pmra / cos(dec)` and
+`dec` by `pmdec`. It ignores radial velocity and gravity, so over long spans it
+shows the direction of the stars, not where they will be.
 
 ## Failures
 
