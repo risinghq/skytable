@@ -194,6 +194,27 @@ pub fn projection(projection: skytable_core::plot::Projection) -> &'static str {
     }
 }
 
+pub const NONE: &str = "Ninguna";
+pub const DEPTH: &str = "Profundidad (3-D)";
+pub const DEPTH_HINT: &str = "Con una tercera columna el gráfico muestra un cubo que se puede girar. Cada eje se escala a su rango, y las selecciones y el zoom actúan sobre la vista girada.";
+pub const TURN: &str = "Girar";
+pub const TURN_LEFT: &str = "Girar a la izquierda";
+pub const TURN_RIGHT: &str = "Girar a la derecha";
+pub const TURN_UP: &str = "Inclinar hacia arriba";
+pub const TURN_DOWN: &str = "Inclinar hacia abajo";
+pub const ARROWS: &str = "Flechas";
+pub const ARROWS_HINT: &str = "Dibuja en cada fila una flecha con las componentes de dos columnas, como el movimiento propio. La longitud es relativa a la flecha típica. Solo en gráficos planos.";
+pub const ARROW_X: &str = "Componente X";
+pub const ARROW_Y: &str = "Componente Y";
+
+pub fn turn_angles(yaw: i32, pitch: i32) -> String {
+    format!("Giro {yaw}°, inclinación {pitch}°")
+}
+
+pub fn optional_choice(label: &str, column: Option<&str>) -> String {
+    format!("{label}: {}. Elegir otra columna", column.unwrap_or(NONE))
+}
+
 pub const HISTOGRAM: &str = "Histograma";
 pub const HISTOGRAM_HELP: &str = "Arrastre con el botón izquierdo para seleccionar un intervalo, con Mayús para acercarse a él y con el derecho para desplazar. Use la rueda para acercar y haga doble clic para ver todas las filas.";
 pub const COUNT_AXIS: &str = "Filas";

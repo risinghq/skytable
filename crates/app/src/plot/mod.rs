@@ -1,3 +1,4 @@
+mod arrows;
 mod axes;
 mod figure;
 mod graticule;

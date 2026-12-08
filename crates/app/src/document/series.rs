@@ -1,7 +1,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use skytable_core::plot::{Axes, Diagram, Projection, Scale, View, diagram, period, unwrap};
+use skytable_core::plot::turn::unit;
+use skytable_core::plot::{Axes, Diagram, Projection, Scale, Turn, View, diagram, period, unwrap};
 use skytable_core::select::Selection;
 use skytable_core::table::Table;
 
@@ -69,42 +70,84 @@ impl Values {
     }
 }
 
+/// How a plot turns its columns into positions, beyond the plain x and y.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Shape {
+    pub projection: Projection,
+    pub depth: Option<Depth>,
+    pub arrows: Option<[usize; 2]>,
+}
+
+/// The third column of a 3-D plot and the way the cube is turned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Depth {
+    pub column: usize,
+    pub turn: Turn,
+}
+
+/// The vector each row points along, in the units of its two columns. `typical` is the length
+/// most arrows stay under, so one stray row does not shrink the rest.
+pub struct Arrows {
+    pub across: Vec<f64>,
+    pub up: Vec<f64>,
+    pub typical: f64,
+}
+
+const TYPICAL_SHARE: f64 = 0.9;
+
 pub struct Series {
     pub id: u64,
-    pub projection: Projection,
+    pub shape: Shape,
     pub x: Values,
     pub y: Values,
+    pub arrows: Option<Arrows>,
 }
 
 impl Series {
-    /// A projection other than the plane only applies to a longitude and latitude pair. The
-    /// values of a projected series are positions on the projected plane, not the columns.
-    pub fn new(source: &Source, axes: Axes, wanted: Projection) -> Self {
-        let projection = applied(&source.data.table, axes, wanted);
+    /// The values of a projected or 3-D series are positions on the plane, not the columns, so
+    /// zoom, selection and the density raster work on what the plot shows.
+    pub fn new(source: &Source, axes: Axes, wanted: Shape) -> Self {
+        let shape = applied(&source.data.table, axes, wanted);
 
-        let (x, y) = if projection.is_plane() {
-            (
+        let (x, y) = match shape.depth {
+            Some(depth) => turn(source, axes, depth),
+            None if shape.projection.is_plane() => (
                 Values::new(source, axes.x.column),
                 Values::new(source, axes.y.column),
-            )
-        } else {
-            project(source, axes, projection)
+            ),
+            None => project(source, axes, shape.projection),
         };
+        let arrows = shape.arrows.map(|columns| arrows(source, columns));
 
         Self {
             id: next_id(),
-            projection,
+            shape,
             x,
             y,
+            arrows,
         }
     }
 
-    /// Whether this series already holds what the plot would build. `projection` is the one
-    /// `applied` returns for the plot.
-    pub fn draws(&self, axes: Axes, projection: Projection, revision: u64) -> bool {
-        self.projection == projection
+    /// Whether this series already holds what the plot would build. `shape` is the one `applied`
+    /// returns for the plot.
+    pub fn draws(&self, axes: Axes, shape: Shape, revision: u64) -> bool {
+        self.shape == shape
             && self.x.shows(axes.x.column, revision)
             && self.y.shows(axes.y.column, revision)
+    }
+
+    /// Whether the positions are the columns themselves, so the axes can carry rulers.
+    pub fn flat(&self) -> bool {
+        self.shape.depth.is_none() && self.shape.projection.is_plane()
+    }
+
+    /// The lines that stand in for rulers on a plot that is not flat: the graticule of a
+    /// projection or the edges of the 3-D cube.
+    pub fn guides(&self) -> Vec<Vec<(f64, f64)>> {
+        match self.shape.depth {
+            Some(depth) => depth.turn.cube(),
+            None => self.shape.projection.graticule(),
+        }
     }
 
     pub fn full(&self, axes: Axes) -> View {
@@ -116,17 +159,31 @@ impl Series {
     }
 }
 
-/// The projection a plot can use: the wanted one when the axes are a longitude and latitude
-/// pair, and the plane otherwise.
-pub fn applied(table: &Table, axes: Axes, wanted: Projection) -> Projection {
+/// The shape a plot can use. A 3-D plot is neither projected nor drawn with arrows. A projection
+/// applies only to a longitude and latitude pair, and arrows only to a flat plot, since neither
+/// a projection nor a turn keeps the direction of a vector.
+pub fn applied(table: &Table, axes: Axes, wanted: Shape) -> Shape {
+    if wanted.depth.is_some() {
+        return Shape {
+            projection: Projection::Plane,
+            arrows: None,
+            ..wanted
+        };
+    }
+
     let (x, y) = (
         &table.columns()[axes.x.column],
         &table.columns()[axes.y.column],
     );
-
-    match diagram(x, y) {
-        Diagram::Sky => wanted,
+    let projection = match diagram(x, y) {
+        Diagram::Sky => wanted.projection,
         Diagram::ColourMagnitude | Diagram::Scatter => Projection::Plane,
+    };
+
+    Shape {
+        projection,
+        depth: None,
+        arrows: wanted.arrows.filter(|_| projection.is_plane()),
     }
 }
 
@@ -162,6 +219,46 @@ fn project(source: &Source, axes: Axes, projection: Projection) -> (Values, Valu
         Values::from_values(source, axes.x.column, x, hidden, None),
         Values::from_values(source, axes.y.column, y, hidden, None),
     )
+}
+
+fn turn(source: &Source, axes: Axes, depth: Depth) -> (Values, Values) {
+    let (across, hidden) = visible(source, axes.x.column);
+    let (up, _) = visible(source, axes.y.column);
+    let (deep, _) = visible(source, depth.column);
+    let (across, up, deep) = (unit(&across), unit(&up), unit(&deep));
+
+    let (x, y): (Vec<f64>, Vec<f64>) = (0..across.len())
+        .map(|row| depth.turn.place([across[row], up[row], deep[row]]))
+        .unzip();
+
+    (
+        Values::from_values(source, axes.x.column, x, hidden, None),
+        Values::from_values(source, axes.y.column, y, hidden, None),
+    )
+}
+
+fn arrows(source: &Source, [across, up]: [usize; 2]) -> Arrows {
+    let (across, _) = visible(source, across);
+    let (up, _) = visible(source, up);
+
+    let mut lengths: Vec<f64> = across
+        .iter()
+        .zip(&up)
+        .map(|(a, u)| a.hypot(*u))
+        .filter(|length| length.is_finite() && *length > 0.0)
+        .collect();
+    let typical = if lengths.is_empty() {
+        1.0
+    } else {
+        let at = ((lengths.len() - 1) as f64 * TYPICAL_SHARE) as usize;
+        *lengths.select_nth_unstable_by(at, f64::total_cmp).1
+    };
+
+    Arrows {
+        across,
+        up,
+        typical,
+    }
 }
 
 fn oriented(axes: Axes, x: Scale, y: Scale) -> View {

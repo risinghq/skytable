@@ -7,6 +7,7 @@ mod projection;
 mod scale;
 mod shade;
 mod ticks;
+pub mod turn;
 mod wrap;
 
 pub use axes::{Axes, Axis, Diagram, defaults, diagram, period, sky};
@@ -18,4 +19,5 @@ pub use projection::Projection;
 pub use scale::{Scale, View};
 pub use shade::{Layer, Ramp, shade};
 pub use ticks::{Ticks, ticks};
+pub use turn::Turn;
 pub use wrap::unwrap;

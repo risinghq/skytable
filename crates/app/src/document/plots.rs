@@ -1,16 +1,21 @@
 use std::sync::Arc;
 
 use gpui::{AppContext, Context};
-use skytable_core::plot::{Axes, Axis, Projection, View};
+use skytable_core::plot::{Axes, Axis, Projection, Turn, View};
 
 use super::raster::{self, Raster, RasterKey};
 use super::series::applied;
-use super::{Document, Fraction, Series, Which};
+use super::{Depth, Document, Fraction, Series, Shape, Which};
 
+/// A plot's choices. The series holds the subset of them the axes allow, so a choice that does
+/// not apply now is kept for when it does.
 pub struct Plot {
     pub axes: Axes,
     pub defaults: Axes,
     pub projection: Projection,
+    pub depth: Option<usize>,
+    pub turn: Turn,
+    pub arrows: [Option<usize>; 2],
     pub series: Option<Arc<Series>>,
     pub view: View,
     pub raster: Option<Raster>,
@@ -25,6 +30,9 @@ impl Plot {
             axes,
             defaults: axes,
             projection: Projection::Plane,
+            depth: None,
+            turn: Turn::default(),
+            arrows: [None, None],
             view: series.central(axes),
             series: Some(Arc::new(series)),
             raster: None,
@@ -36,6 +44,19 @@ impl Plot {
 
     pub fn full(&self) -> Option<View> {
         self.series.as_ref().map(|series| series.full(self.axes))
+    }
+
+    fn wanted(&self) -> Shape {
+        let [across, up] = self.arrows;
+
+        Shape {
+            projection: self.projection,
+            depth: self.depth.map(|column| Depth {
+                column,
+                turn: self.turn,
+            }),
+            arrows: across.zip(up).map(|(across, up)| [across, up]),
+        }
     }
 }
 
@@ -59,14 +80,42 @@ impl Document {
     /// Projects a sky plot onto the plane or an all-sky ellipse. A plot whose axes are not a
     /// longitude and latitude pair keeps the choice for when they are.
     pub fn set_projection(&mut self, plot: usize, projection: Projection, cx: &mut Context<Self>) {
+        self.reshape(plot, |state| state.projection = projection, cx);
+    }
+
+    /// Makes the plot 3-D with a third column, or flat again with none.
+    pub fn set_depth(&mut self, plot: usize, column: Option<usize>, cx: &mut Context<Self>) {
+        self.reshape(plot, |state| state.depth = column, cx);
+    }
+
+    /// Turns the cube of a 3-D plot by the given degrees.
+    pub fn turn(&mut self, plot: usize, yaw: i32, pitch: i32, cx: &mut Context<Self>) {
+        self.reshape(plot, |state| state.turn = state.turn.by(yaw, pitch), cx);
+    }
+
+    /// Sets one of the two columns the arrows point along. The arrows show once both are set.
+    pub fn set_arrow(
+        &mut self,
+        plot: usize,
+        which: Which,
+        column: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        self.reshape(plot, |state| state.arrows[which as usize] = column, cx);
+    }
+
+    /// Changes a plot's choices and rebuilds its series when the shape it draws changed.
+    fn reshape(&mut self, plot: usize, change: impl FnOnce(&mut Plot), cx: &mut Context<Self>) {
         let Some(state) = self.plots.get_mut(plot) else {
             return;
         };
-        if state.projection == projection {
+
+        let before = state.wanted();
+        change(state);
+        if state.wanted() == before {
             return;
         }
 
-        state.projection = projection;
         state.lasso.clear();
         cx.notify();
 
@@ -86,12 +135,12 @@ impl Document {
             return;
         };
 
-        let projection = applied(table, axes, state.projection);
-        let current = applied(table, state.axes, state.projection);
+        let shape = applied(table, axes, state.wanted());
+        let current = applied(table, state.axes, state.wanted());
         let drawn = state
             .series
             .clone()
-            .filter(|series| series.draws(axes, projection, revision));
+            .filter(|series| series.draws(axes, shape, revision));
         let building = state
             .series
             .as_ref()
@@ -119,8 +168,8 @@ impl Document {
 
         state.request += 1;
         let request = state.request;
-        let (axes, projection) = (state.axes, state.projection);
-        let job = cx.background_spawn(async move { Series::new(&source, axes, projection) });
+        let (axes, shape) = (state.axes, state.wanted());
+        let job = cx.background_spawn(async move { Series::new(&source, axes, shape) });
 
         cx.spawn(async move |this, cx| {
             let series = job.await;

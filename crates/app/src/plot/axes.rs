@@ -2,7 +2,7 @@ use gpui::{
     App, Bounds, Hsla, Pixels, Point, ShapedLine, SharedString, TextAlign, TextRun, Window, fill,
     font, outline, point, px, size,
 };
-use skytable_core::plot::{Projection, Scale, ticks};
+use skytable_core::plot::{Scale, ticks};
 
 use crate::document::Values;
 use crate::theme;
@@ -53,14 +53,9 @@ pub fn rulers(scale: Scale, target: usize, axis: &Values) -> Vec<Ruler> {
         .collect()
 }
 
-/// The rulers of a series. A projected plot has no linear axes, so it has none.
-pub fn series_rulers(
-    projection: Projection,
-    scale: Scale,
-    target: usize,
-    axis: &Values,
-) -> Vec<Ruler> {
-    if projection.is_plane() {
+/// The rulers of a series. A projected or turned plot has no linear axes, so it has none.
+pub fn series_rulers(flat: bool, scale: Scale, target: usize, axis: &Values) -> Vec<Ruler> {
+    if flat {
         rulers(scale, target, axis)
     } else {
         Vec::new()

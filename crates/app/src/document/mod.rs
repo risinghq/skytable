@@ -29,7 +29,9 @@ pub use plots::Plot;
 pub use raster::shade_layers;
 pub use scope::{Calculated, Dependent, Problem};
 pub use selections::{Combine, Layer, Saved};
-pub use series::{Series, Source, Values};
+#[cfg(test)]
+pub use series::Arrows;
+pub use series::{Depth, Series, Shape, Source, Values};
 
 use crate::timing;
 use summary::Summaries;

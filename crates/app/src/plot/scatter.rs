@@ -1,8 +1,8 @@
-use gpui::{App, Bounds, Entity, PathBuilder, Pixels, Window, point, px};
-use skytable_core::plot::{Projection, View};
+use gpui::{App, Background, Bounds, Entity, PathBuilder, Pixels, Window, point, px};
+use skytable_core::plot::View;
 
 use super::axes::{self, Axis};
-use super::graticule;
+use super::{arrows, graticule};
 use crate::document::{Document, Fraction};
 use crate::{theme, timing};
 
@@ -35,7 +35,8 @@ pub fn paint(
     });
 
     if let Some(series) = &series {
-        paint_graticule(area, series.projection, view, window);
+        let guides = graticule::lines(series.guides(), view);
+        paint_lines(area, &guides, theme::neutral(6), window);
     }
 
     if let Some((image, placed)) = image {
@@ -45,10 +46,17 @@ pub fn paint(
     }
 
     if let Some(series) = &series {
-        let projection = series.projection;
+        let size = (
+            f64::from(f32::from(area.size.width)),
+            f64::from(f32::from(area.size.height)),
+        );
+        let drawn = arrows::segments(series, view, size);
+        paint_lines(area, &drawn, theme::neutral(11), window);
+
+        let flat = series.flat();
         let x = Axis {
             rulers: axes::series_rulers(
-                projection,
+                flat,
                 view.x,
                 axes::x_target(area.size.width.into()),
                 &series.x,
@@ -57,7 +65,7 @@ pub fn paint(
         };
         let y = Axis {
             rulers: axes::series_rulers(
-                projection,
+                flat,
                 view.y,
                 axes::y_target(area.size.height.into()),
                 &series.y,
@@ -74,8 +82,13 @@ pub fn paint(
     paint_lasso(area, &lasso, window);
 }
 
-fn paint_graticule(area: Bounds<Pixels>, projection: Projection, view: View, window: &mut Window) {
-    for run in graticule::lines(projection, view) {
+fn paint_lines(
+    area: Bounds<Pixels>,
+    lines: &[Vec<(f64, f64)>],
+    colour: impl Into<Background> + Copy,
+    window: &mut Window,
+) {
+    for run in lines {
         let at = |&(fx, fy): &(f64, f64)| {
             point(
                 area.left() + area.size.width * fx as f32,
@@ -90,7 +103,7 @@ fn paint_graticule(area: Bounds<Pixels>, projection: Projection, view: View, win
         }
 
         if let Ok(path) = path.build() {
-            window.paint_path(path, theme::neutral(6));
+            window.paint_path(path, colour);
         }
     }
 }

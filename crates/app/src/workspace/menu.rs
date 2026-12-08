@@ -22,8 +22,9 @@ const AXES: usize = 4;
 const TYPE_AHEAD_PAUSE: Duration = Duration::from_millis(800);
 
 const OPERANDS: usize = 2;
+const EXTRAS: usize = 2 * Extra::COUNT;
 
-pub const FIELDS: usize = AXES + 1 + Pick::COUNT + OPERANDS;
+pub const FIELDS: usize = AXES + 1 + Pick::COUNT + OPERANDS + EXTRAS;
 
 pub fn bindings() -> Vec<KeyBinding> {
     vec![
@@ -40,6 +41,26 @@ pub enum Field {
     Histogram,
     Crossmatch(Pick),
     Combine(usize),
+    Extra(usize, Extra),
+}
+
+/// A plot's optional columns. Their menus start with a "none" entry, so entry `i + 1` is column
+/// `i`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extra {
+    Depth,
+    Arrow(Which),
+}
+
+impl Extra {
+    const COUNT: usize = 3;
+
+    fn index(self) -> usize {
+        match self {
+            Extra::Depth => 0,
+            Extra::Arrow(which) => 1 + which as usize,
+        }
+    }
 }
 
 impl Field {
@@ -49,6 +70,9 @@ impl Field {
             Field::Histogram => AXES,
             Field::Crossmatch(pick) => AXES + 1 + pick.index(),
             Field::Combine(slot) => AXES + 1 + Pick::COUNT + slot,
+            Field::Extra(plot, extra) => {
+                AXES + 1 + Pick::COUNT + OPERANDS + plot * Extra::COUNT + extra.index()
+            }
         }
     }
 }
@@ -240,6 +264,16 @@ impl Workspace {
             }
             Field::Crossmatch(pick) => self.pick(pick, index, cx),
             Field::Combine(slot) => self.choose_operand(slot, index, cx),
+            Field::Extra(plot, extra) => {
+                let column = index.checked_sub(1);
+
+                if let Some(doc) = self.document() {
+                    doc.update(cx, |document, cx| match extra {
+                        Extra::Depth => document.set_depth(plot, column, cx),
+                        Extra::Arrow(which) => document.set_arrow(plot, which, column, cx),
+                    });
+                }
+            }
         }
     }
 }
