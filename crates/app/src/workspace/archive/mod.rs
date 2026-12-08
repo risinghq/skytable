@@ -8,7 +8,9 @@ pub use render::render;
 use std::time::{Duration, Instant};
 
 use gpui::{AppContext, Context, Entity, Focusable, Subscription, Window};
-use skytable_archive::{Cancel, Client, Error, GAIA_ROW_CAP, Position, Progress, Query, Resolver};
+use skytable_archive::{
+    Cancel, Client, Error, GAIA_ROW_CAP, Position, Progress, Query, Resolver, XMatch,
+};
 
 use super::Workspace;
 use crate::document::Document;
@@ -29,6 +31,7 @@ pub struct Services {
     pub gaia: Client,
     pub vizier: Client,
     pub names: Resolver,
+    pub xmatch: XMatch,
 }
 
 impl Services {
@@ -37,6 +40,7 @@ impl Services {
             gaia: Client::gaia(),
             vizier: Client::vizier(),
             names: Resolver::cds(),
+            xmatch: XMatch::cds(),
         }
     }
 }

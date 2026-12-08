@@ -56,16 +56,36 @@ pub fn table_choice(label: &str, table: Option<&str>) -> String {
     }
 }
 
-pub fn need_two_tables(open: usize) -> String {
-    let opened = match open {
-        0 => "No hay ninguna tabla abierta".to_string(),
-        1 => "Hay 1 tabla abierta".to_string(),
-        n => format!("Hay {n} tablas abiertas"),
-    };
+pub const NO_TABLE: &str = "No hay ninguna tabla abierta. Abra una tabla o consulte el archivo de Gaia para cruzarla con otra tabla o con un catálogo de VizieR.";
+pub const NO_TABLE_B: &str = "Abra otra tabla o elija un catálogo de VizieR.";
 
+pub const PARTNER: &str = "Cruzar con";
+pub const PARTNER_TABLE: &str = "Otra tabla abierta";
+pub const PARTNER_VIZIER: &str = "Catálogo de VizieR";
+pub const CATALOGUE: &str = "Catálogo de VizieR";
+pub const CATALOGUE_HINT: &str = "Su nombre en VizieR, como II/246/out para 2MASS o I/355/gaiadr3 para Gaia DR3. El servicio X-Match de CDS hace el cruce.";
+pub const NO_CATALOGUE: &str = "Escriba el nombre de un catálogo de VizieR, como II/246/out.";
+pub const XMATCH_ANSWER: &str = "El servicio X-Match de CDS dio una respuesta que skytable no entiende. Vuelva a intentarlo más tarde.";
+
+pub fn service_radius(max: f64) -> String {
     format!(
-        "{opened}. Abra otra tabla o consulte el archivo de Gaia para cruzar dos tablas por su posición en el cielo."
+        "Escriba un radio mayor que cero y de hasta {} segundos de arco: el servicio X-Match de CDS no acepta más.",
+        max.to_string().replace('.', ",")
     )
+}
+
+pub fn xmatch_error(error: &skytable_archive::Error) -> String {
+    use skytable_archive::Error;
+
+    match error {
+        Error::Query { message } => format!("El servicio X-Match de CDS rechazó el cruce: {message}"),
+        Error::Status { status } => format!(
+            "El servicio X-Match de CDS respondió con el estado HTTP {status}. Vuelva a intentarlo más tarde."
+        ),
+        Error::Network(_) => "No se pudo conectar con el servicio X-Match de CDS. Compruebe la conexión a internet y vuelva a intentarlo.".into(),
+        Error::Cancelled => CROSSMATCH_CANCELLED.into(),
+        _ => XMATCH_ANSWER.into(),
+    }
 }
 
 pub fn table_closed(operand: &str) -> String {

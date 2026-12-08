@@ -584,11 +584,12 @@ fn the_cone_form_writes_the_query(cx: &mut TestAppContext) {
     }
 }
 
-fn services(archive: &Archive) -> Services {
+pub(super) fn services(archive: &Archive) -> Services {
     Services {
         gaia: archive.client(),
         vizier: archive.client(),
         names: archive.resolver(),
+        xmatch: archive.xmatch(),
     }
 }
 

@@ -1,11 +1,12 @@
 use std::path::PathBuf;
 
 use gpui::{TestAppContext, px, size};
+use skytable_archive::fake::Archive;
 use skytable_core::sample::{SampleColumn, Values, fits_plus};
 use skytable_xmatch::{Error, Mode};
 
-use super::archive::{press, replace, tables};
-use super::{Opened, bounds, down, open_files, settle, up};
+use super::archive::{press, replace, services, tables};
+use super::{Opened, bounds, down, launch_with, open_files, settle, up};
 use crate::text;
 use crate::workspace::crossmatch::Outcome;
 
@@ -431,12 +432,78 @@ fn a_closed_table_is_asked_for_again(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn one_open_table_explains_why_the_panel_waits(cx: &mut TestAppContext) {
+fn one_open_table_asks_for_a_second_one_or_a_catalogue(cx: &mut TestAppContext) {
     let mut opened = start(cx, vec![("a.fits", table_a())]);
 
-    bounds(&mut opened, "crossmatch-unavailable");
+    assert!(opened.cx.debug_bounds("crossmatch-unavailable").is_none());
     press(&mut opened, "run-crossmatch");
 
+    let error = opened.workspace.read_with(&opened.cx, |workspace, _| {
+        workspace.crossmatch.errors.tables[1].clone()
+    });
+    assert_eq!(error.as_deref(), Some(text::NO_TABLE_B));
     assert_eq!(outcome(&mut opened), None);
+    assert_eq!(names(&mut opened), ["a.fits"], "no table opens");
+}
+
+/// One match, for the third row of table A.
+const ANSWER: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<VOTABLE version="1.4"><RESOURCE type="results"><INFO name="QUERY_STATUS" value="OK"/><TABLE>
+<FIELD name="angDist" datatype="double" unit="arcsec"/>
+<FIELD name="skytable_row" datatype="int"/>
+<FIELD name="skytable_ra" datatype="double"/>
+<FIELD name="skytable_dec" datatype="double"/>
+<FIELD name="Jmag" datatype="float" unit="mag"/>
+<DATA><TABLEDATA>
+<TR><TD>0.25</TD><TD>2</TD><TD>200</TD><TD>80</TD><TD>4.5</TD></TR>
+</TABLEDATA></DATA></TABLE></RESOURCE></VOTABLE>"#;
+
+fn against_vizier(cx: &mut TestAppContext, archive: &Archive) -> Opened {
+    let files = vec![fits_file("a.fits", table_a())];
+    let mut opened = launch_with(cx, files, services(archive));
+    opened.cx.simulate_resize(size(px(1600.0), px(1400.0)));
+    settle(&mut opened.cx);
+
+    press(&mut opened, "crossmatch");
+    press(&mut opened, "partner-vizier");
+
+    opened
+}
+
+#[gpui::test]
+fn a_vizier_catalogue_joins_the_rows_the_service_matched(cx: &mut TestAppContext) {
+    let mut archive = Archive::start();
+    let mock = archive.crossmatches(&[("cat2", "vizier:II/246/out")], 200, ANSWER);
+    let mut opened = against_vizier(cx, &archive);
+
+    press(&mut opened, "run-crossmatch");
+
+    mock.assert();
+    assert_eq!(
+        joined(&mut opened, ["id", "b_Jmag"]),
+        [[Some(3.0), Some(4.5)]]
+    );
+}
+
+#[gpui::test]
+fn a_catalogue_the_service_refuses_shows_its_message(cx: &mut TestAppContext) {
+    const REFUSED: &str = r#"<VOTABLE><RESOURCE type="results">
+<INFO name="QUERY_STATUS" value="ERROR">Unknown catalogue</INFO>
+</RESOURCE></VOTABLE>"#;
+    let mut archive = Archive::start();
+    archive.crossmatches(&[("cat2", "vizier:nope")], 400, REFUSED);
+    let mut opened = against_vizier(cx, &archive);
+    replace(&mut opened, "catalogue-input", "nope");
+
+    press(&mut opened, "run-crossmatch");
+
+    bounds(&mut opened, "crossmatch-error");
+    let error = skytable_archive::Error::Query {
+        message: "Unknown catalogue".into(),
+    };
+    assert_eq!(
+        outcome(&mut opened),
+        Some(Outcome::Failed(text::xmatch_error(&error)))
+    );
     assert_eq!(names(&mut opened), ["a.fits"], "no table opens");
 }
