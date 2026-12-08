@@ -1,3 +1,4 @@
+mod animation;
 mod arrows;
 mod axes;
 mod figure;
@@ -19,6 +20,7 @@ use gpui::{
 };
 use skytable_core::figure::INSET;
 
+pub use animation::Animation;
 pub use figure::Sketch;
 pub use range::{Ranges, autoscale};
 

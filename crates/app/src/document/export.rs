@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::BufWriter;
+use std::io::{self, BufWriter};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -124,6 +124,15 @@ impl Document {
         cx: &mut Context<Self>,
     ) {
         self.write(path, cx, move |out| Ok(figure::write_png(&draw(), out)?));
+    }
+
+    pub fn export_animation(
+        &mut self,
+        draw: impl FnOnce(&mut BufWriter<&mut File>) -> io::Result<()> + Send + 'static,
+        path: PathBuf,
+        cx: &mut Context<Self>,
+    ) {
+        self.write(path, cx, move |out| Ok(draw(out)?));
     }
 
     fn write(

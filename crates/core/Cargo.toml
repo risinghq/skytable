@@ -12,6 +12,7 @@ sample = ["dep:rand", "dep:rand_distr"]
 ab_glyph = "0.2.32"
 csv = "1.4.0"
 fitsrs = "0.4.1"
+gif = "0.14.2"
 itoa = "1.0.19"
 palette = { version = "0.7.7", default-features = false, features = ["std"] }
 png = "0.18.1"

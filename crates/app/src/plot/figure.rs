@@ -16,12 +16,14 @@ use crate::{text, theme};
 const GUIDE_WIDTH: f32 = 1.0;
 
 pub struct Sketch {
-    title: String,
-    layers: Arc<Vec<Layer>>,
-    kind: Kind,
+    pub(super) title: String,
+    pub(super) layers: Arc<Vec<Layer>>,
+    /// The three axes of a 3-D plot. A turned cube has no fixed horizontal or vertical column.
+    pub(super) cube: Option<String>,
+    pub(super) kind: Kind,
 }
 
-enum Kind {
+pub(super) enum Kind {
     Scatter {
         series: Arc<Series>,
         view: View,
@@ -38,13 +40,20 @@ impl Sketch {
     pub fn new(document: &Document, pane: Pane) -> Option<Self> {
         let title = heading(document, pane)?.title;
         let layers = document.layers.clone();
+        let mut cube = None;
 
         let kind = match pane {
             Pane::Plot(index) => {
                 let plot = document.plots.get(index)?;
+                let series = plot.series.clone()?;
+                cube = series.shape.depth.map(|depth| {
+                    let deep = document.data.table.columns()[depth.column].label();
+
+                    text::cube_axes(&series.x.label, &series.y.label, &deep)
+                });
 
                 Kind::Scatter {
-                    series: plot.series.clone()?,
+                    series,
                     view: plot.view,
                 }
             }
@@ -67,12 +76,16 @@ impl Sketch {
         Some(Self {
             title,
             layers,
+            cube,
             kind,
         })
     }
 
     pub fn draw(self) -> Figure {
-        let layout = Layout::EXPORT;
+        self.draw_at(Layout::EXPORT)
+    }
+
+    pub(super) fn draw_at(self, layout: Layout) -> Figure {
         let area = layout.area();
         let x_target = axes::x_target(area.width);
         let y_target = axes::y_target(area.height);
@@ -118,6 +131,10 @@ impl Sketch {
                     &series.y.label,
                     axes::series_rulers(flat, view.y, y_target, &series.y),
                 );
+                if let Some(cube) = self.cube {
+                    figure.x.title = cube;
+                    figure.y.title.clear();
+                }
 
                 let size = (f64::from(area.width), f64::from(area.height));
                 let guides = graticule::lines(series.guides(), view);

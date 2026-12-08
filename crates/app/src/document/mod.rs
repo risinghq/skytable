@@ -31,7 +31,7 @@ pub use scope::{Calculated, Dependent, Problem};
 pub use selections::{Combine, Layer, Saved};
 #[cfg(test)]
 pub use series::Arrows;
-pub use series::{Depth, Series, Shape, Source, Values};
+pub use series::{Depth, Series, Shape, Source, Values, orbit};
 
 use crate::timing;
 use summary::Summaries;

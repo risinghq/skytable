@@ -16,3 +16,8 @@ skytable-xmatch = { path = "crates/xmatch" }
 
 [profile.release]
 lto = "thin"
+
+[profile.dev.package]
+color_quant.opt-level = 3
+gif.opt-level = 3
+weezl.opt-level = 3

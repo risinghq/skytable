@@ -127,6 +127,41 @@ impl Series {
         }
     }
 
+    /// The rows after moving for `degrees` of arc per unit of their proper motion, where the
+    /// first axis is right ascension, the second declination and the arrows `pmra` and `pmdec`.
+    /// `pmra` already includes the cosine of the declination, so it is divided out. A row
+    /// without a proper motion is left out.
+    pub fn drifted(&self, degrees: f64) -> Self {
+        let arrows = self.arrows.as_ref().expect("drifting rows have arrows");
+        let moved = |values: &Values, to: Vec<f64>| Values {
+            id: next_id(),
+            label: values.label.clone(),
+            values: to,
+            ..*values
+        };
+        let x = (0..self.x.values.len())
+            .map(|row| {
+                let shrink = self.y.values[row].to_radians().cos();
+
+                self.x.values[row] + arrows.across[row] * degrees / shrink
+            })
+            .collect();
+        let y = (0..self.y.values.len())
+            .map(|row| self.y.values[row] + arrows.up[row] * degrees)
+            .collect();
+
+        Self {
+            id: next_id(),
+            shape: Shape {
+                arrows: None,
+                ..self.shape
+            },
+            x: moved(&self.x, x),
+            y: moved(&self.y, y),
+            arrows: None,
+        }
+    }
+
     /// Whether this series already holds what the plot would build. `shape` is the one `applied`
     /// returns for the plot.
     pub fn draws(&self, axes: Axes, shape: Shape, revision: u64) -> bool {
@@ -171,6 +206,16 @@ impl Series {
 
         Some(oriented(axes, Scale::fit(&x), Scale::fit(&y)))
     }
+}
+
+/// The one view that holds the cube at every yaw, so a turning cube does not change size.
+pub fn orbit(axes: Axes, turn: Turn) -> View {
+    let (x, y): (Vec<f64>, Vec<f64>) = (0..360)
+        .flat_map(|yaw| turn.by(yaw, 0).cube())
+        .flatten()
+        .unzip();
+
+    oriented(axes, Scale::fit(&x), Scale::fit(&y))
 }
 
 /// The shape a plot can use. A 3-D plot is neither projected nor drawn with arrows. A projection

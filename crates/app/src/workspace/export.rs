@@ -10,7 +10,7 @@ use rfd::AsyncFileDialog;
 use super::panel::{error, hint, label, panel};
 use super::{Loading, PANES, Workspace};
 use crate::document::{Document, Format, Outcome, Pane, Subset};
-use crate::plot::Sketch;
+use crate::plot::{Animation, Sketch};
 use crate::widgets::{button, disabled, icon_button, primary_button, radio, tooltip};
 use crate::{text, theme};
 
@@ -141,6 +141,37 @@ impl Workspace {
 
             doc.update(cx, |document, cx| {
                 document.export_plot(move || sketch.draw(), path, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn export_animation(&mut self, pane: Pane, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.document().cloned() else {
+            return;
+        };
+
+        let document = doc.read(cx);
+        let Some(animation) = Animation::new(document, pane) else {
+            return;
+        };
+        let name = document.data.file_name(&pane_suffix(pane), "gif");
+
+        let picked = AsyncFileDialog::new()
+            .set_title(text::EXPORT_ANIMATION_TITLE)
+            .set_file_name(name)
+            .add_filter(text::GIF_ANIMATIONS, &["gif"])
+            .set_parent(window)
+            .save_file();
+
+        cx.spawn_in(window, async move |_, cx| {
+            let Some(file) = picked.await else {
+                return;
+            };
+            let path = with_extension(file.path(), "gif");
+
+            doc.update(cx, |document, cx| {
+                document.export_animation(move |out| animation.write(out), path, cx);
             });
         })
         .detach();
@@ -303,15 +334,30 @@ fn plots_section(document: &Document, cx: &Context<Workspace>) -> AnyElement {
             }
         };
 
+        let animate = Animation::new(document, pane).map(|animation| {
+            let label = text::export_animation(&name, animation.years());
+
+            button(format!("animate-{}", pane_suffix(pane)), label)
+                .debug_selector(move || format!("animate-{}", pane_suffix(pane)))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.export_animation(pane, window, cx);
+                }))
+        });
+
         let export: gpui::ElementId = id;
+        let still = button(export, text::export_plot(&name))
+            .debug_selector(move || format!("export-{}", pane_suffix(pane)))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.export_plot(pane, window, cx);
+            }));
+
         Some(
-            div().flex().child(
-                button(export, text::export_plot(&name))
-                    .debug_selector(move || format!("export-{}", pane_suffix(pane)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.export_plot(pane, window, cx);
-                    })),
-            ),
+            div()
+                .flex()
+                .flex_wrap()
+                .gap(px(8.0))
+                .child(still)
+                .children(animate),
         )
     });
 

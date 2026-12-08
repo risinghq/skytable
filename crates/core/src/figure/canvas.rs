@@ -4,6 +4,8 @@ use super::Colour;
 
 const POINTS_PER_INCH: f32 = 72.0;
 const METRES_PER_INCH: f32 = 0.0254;
+/// How hard the GIF palette is searched, from 1 (best) to 30 (fastest).
+const GIF_SPEED: i32 = 10;
 
 pub struct Canvas {
     width: u32,
@@ -99,6 +101,21 @@ impl Canvas {
         pixel[3] = 255;
     }
 
+    pub fn size(&self) -> (u16, u16) {
+        let fit = |side: u32| u16::try_from(side).expect("a figure side fits a GIF");
+
+        (fit(self.width), fit(self.height))
+    }
+
+    pub fn frame(&self, delay: u16) -> gif::Frame<'static> {
+        let (width, height) = self.size();
+        let mut bytes: Vec<u8> = self.pixels.iter().flatten().copied().collect();
+        let mut frame = gif::Frame::from_rgba_speed(width, height, &mut bytes, GIF_SPEED);
+        frame.delay = delay;
+
+        frame
+    }
+
     pub fn encode(&self, out: &mut impl Write) -> io::Result<()> {
         let mut encoder = png::Encoder::new(out, self.width, self.height);
         encoder.set_color(png::ColorType::Rgba);
@@ -119,6 +136,13 @@ impl Canvas {
 
     fn device(&self, logical: f32, limit: u32) -> u32 {
         ((logical * self.scale).round().max(0.0) as u32).min(limit)
+    }
+}
+
+pub fn gif_error(error: gif::EncodingError) -> io::Error {
+    match error {
+        gif::EncodingError::Io(error) => error,
+        other => io::Error::other(other),
     }
 }
 
