@@ -1,6 +1,7 @@
 [tools]
 rust = { version = "1.100.1", components = "rustfmt,clippy" }
 "aqua:oxc-project/oxc/oxfmt" = "0.81.0"
+"github:leostera/cargo-gc" = "0.2"
 
 [tasks.install]
 description = "Fetch the crate dependencies pinned in Cargo.lock"
@@ -15,12 +16,12 @@ description = "Check formatting and clippy"
 run = [
   "cargo fmt --all --check",
   "oxfmt --check '**/*.md'",
-  "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
+  "cargo gc clippy --locked --workspace --all-targets --all-features -- -D warnings",
 ]
 
 [tasks.test]
 description = "Run the workspace tests"
-run = "cargo test --locked --workspace --all-features"
+run = "cargo gc test --locked --workspace --all-features"
 
 [tasks.check]
 description = "Run the lint and test tasks"
@@ -29,7 +30,7 @@ run = [{ task = "lint" }, { task = "test" }]
 [tasks.bench]
 description = "Time loading, statistics, plots, histograms, a lasso, a range and sorting, then two expressions and a crossmatch"
 run = [
-  "cargo run --locked --release -p skytable-core --features sample --example bench",
-  "cargo run --locked --release -p skytable-expr --example evaluate",
-  "cargo run --locked --release -p skytable-xmatch --example crossmatch",
+  "cargo gc run --locked --release -p skytable-core --features sample --example bench",
+  "cargo gc run --locked --release -p skytable-expr --example evaluate",
+  "cargo gc run --locked --release -p skytable-xmatch --example crossmatch",
 ]
